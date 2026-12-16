@@ -1,0 +1,6 @@
+node_modules
+dist
+Alpenglow.html
+.qa
+*.blend1
+__pycache__
