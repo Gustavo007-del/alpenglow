@@ -13,6 +13,8 @@ source=next(o for o in scene.objects if o.type=='MESH')
 parts=bpy.data.collections.new('Fir')
 scene.collection.children.link(parts)
 source.data.materials[0].name='Fir • Needles and bark'
+nodes=source.data.materials[0].node_tree.nodes
+next(node for node in nodes if node.type=='VERTEX_COLOR').layer_name='Color'
 atlas=source.data.uv_layers.active.data
 groups=[]
 names=['Trunk','Dry twigs','Lower boughs','Middle boughs','Upper boughs','Crown']
@@ -49,6 +51,8 @@ for tag,name in enumerate(names):
     if len(bm.faces)>0:
         data=bpy.data.meshes.new('Fir • '+name)
         bm.to_mesh(data)
+        data.color_attributes.active_color_index=0
+        data.color_attributes.render_color_index=0
         data.materials.append(mesh.materials[0])
         ob=bpy.data.objects.new(data.name,data)
         parts.objects.link(ob)
@@ -80,7 +84,10 @@ for screen in bpy.data.screens:
             space.overlay.show_axis_y=False
 bpy.ops.file.pack_all()
 for img in bpy.data.images:
-    if img.packed_file: img.filepath='//textures/Fir-atlas.png'
+    if img.packed_file:
+        img.name='Fir • Bark and foliage atlas'
+        img.filepath_raw='//textures/Fir-atlas.png'
+        img.packed_files[0].filepath=img.filepath_raw
 out=root/'blender'/'Fir.blend'
 out.parent.mkdir(exist_ok=True)
 bpy.context.preferences.filepaths.save_version=0

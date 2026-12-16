@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {height, insideCabin, clamp, mix} from './world.js'
+import {height, insideCabin, clamp, mix, collisions} from './world.js'
 
 export const $=id=>document.getElementById(id)
 function soundscape() {
@@ -64,31 +64,15 @@ export function play(camera,rabbit,trees,onQuality) {
   const el=$('view'), panel=$('panel'), hints=$('instructions')
   const keys=new Set(), stick=new THREE.Vector2(), input=new THREE.Vector2(), vel=new THREE.Vector2()
   const hero=rabbit.root
-  const trunks=trees.filter(t=>Math.abs(t.x)<288 && Math.abs(t.z)<288)
-  const blocks=new Map()
-  for(const t of trunks){
-    const key=Math.floor(t.x/6)+1000*Math.floor(t.z/6)
-    if(!blocks.has(key))blocks.set(key,[])
-    blocks.get(key).push(t)
-  }
-  function hitsTree(x,z){
-    const key=Math.floor(x/6)+1000*Math.floor(z/6)
-    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++) {
-      const list=blocks.get(key+i+j*1000)
-      if(list)for(const t of list)if((t.x-x)**2+(t.z-z)**2<(.18+t.h*.023)**2)return true
-    }
-    return false
-  }
-  function clear(x,z) {
-    return Math.abs(x)<282 && Math.abs(z)<282 && height(x,z)>.044 && !insideCabin(x,z) && !hitsTree(x,z)
-  }
-  let yaw,pitch,zoom,actual,ground,air,vertical,hideAt=Infinity
-  function reset() {
-    air=vertical=0
-    ground=height(0,0)
-    hero.position.set(0,ground,0)
-    hero.rotation.y=-1.18
+  const {hitsTree,clear}=collisions(trees)
+  let yaw,pitch,zoom,actual,ground,air,vertical,speed,hideAt=Infinity
+  function place({x,z,yaw:heading},resetView=false) {
+    air=vertical=speed=0
+    ground=height(x,z)
+    hero.position.set(x,ground,z)
+    hero.rotation.y=heading
     vel.set(0,0)
+    if(!resetView)return
     yaw=camera.aspect<.68?.116:0
     pitch=.14
     zoom=actual=5.1
@@ -97,12 +81,28 @@ export function play(camera,rabbit,trees,onQuality) {
     hints.classList.remove('dim')
     hideAt=Infinity
   }
+  const controls={
+    update,place,stop,
+    face(x,z){
+      const p=hero.position
+      yaw=Math.atan2(p.x-x,p.z-z)
+      pitch=.14
+    },
+    get yaw(){return yaw},
+    pose(){
+      const {x,z}=hero.position
+      return {x,z,yaw:hero.rotation.y%(2*Math.PI),speed,air}
+    }
+  }
+  function reset(){
+    place({x:0,z:0,yaw:-1.18},true)
+    controls.onReset?.()
+  }
   reset()
   const toggle=()=>{
     if(panel.open)panel.close()
     else{
-      keys.clear()
-      stick.set(0,0)
+      stop()
       panel.showModal()
     }
   }
@@ -132,7 +132,7 @@ export function play(camera,rabbit,trees,onQuality) {
   const jump=()=>{if(air===0)vertical=5.32}
   $('jump').onpointerdown=jump
   window.addEventListener('keydown',e=>{
-    if(panel.open || e.ctrlKey || e.altKey || e.metaKey)return
+    if(document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey || e.isComposing)return
     if(e.code==='Space' && e.target.tagName==='BUTTON')return
     if(['Space','ArrowUp','ArrowDown','ArrowRight','ArrowLeft'].includes(e.code))e.preventDefault()
     keys.add(e.code)
@@ -151,7 +151,8 @@ export function play(camera,rabbit,trees,onQuality) {
     }
   })
   window.addEventListener('keyup',e=>keys.delete(e.code))
-  window.addEventListener('blur',()=>{keys.clear();stopStick();drag=null})
+  window.addEventListener('blur',stop)
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
   for(const b of document.querySelectorAll('button'))b.addEventListener('click',()=>b.blur())
   let drag=null
   el.onpointerdown=e=>{
@@ -171,18 +172,29 @@ export function play(camera,rabbit,trees,onQuality) {
     zoom=clamp(zoom*Math.exp(clamp(e.deltaY,-120,120)*.00165),1.8,9)
     $('zoom').value=zoom
   }
-  const joy=$('joystick')
+  const joy=$('joystick'), held=new Set()
+  function stop(){
+    keys.clear()
+    if(drag && el.hasPointerCapture(drag.pointerId))el.releasePointerCapture(drag.pointerId)
+    drag=null
+    for(const id of held)if(joy.hasPointerCapture(id))joy.releasePointerCapture(id)
+    held.clear()
+    stopStick()
+    vel.set(0,0)
+    speed=0
+    controls.onStop?.()
+  }
   function updateStick(e){
     const bounds=joy.getBoundingClientRect()
     stick.set((e.clientX-bounds.left-bounds.width/2)/38,(e.clientY-bounds.top-bounds.height/2)/38).clampLength(0,1)
     joy.firstElementChild.style.transform='translate('+stick.x*32+'px,'+stick.y*32+'px)'
   }
   function stopStick(){stick.set(0,0);joy.firstElementChild.style.transform=''}
-  joy.onpointerdown=e=>{joy.setPointerCapture(e.pointerId);updateStick(e)}
+  joy.onpointerdown=e=>{held.add(e.pointerId);joy.setPointerCapture(e.pointerId);updateStick(e)}
   joy.onpointermove=e=>{if(joy.hasPointerCapture(e.pointerId))updateStick(e)}
-  joy.onlostpointercapture=stopStick
+  joy.onlostpointercapture=e=>{held.delete(e.pointerId);stopStick()}
   const down=(a,b)=>Number(keys.has(a)||keys.has(b))
-  return function update(dt,time) {
+  function update(dt,time) {
     input.set(down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),down('KeyS','ArrowDown')-down('KeyW','ArrowUp'))
     input.add(stick).clampLength(0,1)
     const running=down('ShiftLeft','ShiftRight')||stick.length()>.88
@@ -197,7 +209,7 @@ export function play(camera,rabbit,trees,onQuality) {
       if(clear(x,p.z))p.x=x
       if(clear(p.x,z))p.z=z
     }
-    const speed=Math.hypot(p.x-ox,p.z-oz)/Math.max(.00001,dt)
+    speed=Math.hypot(p.x-ox,p.z-oz)/Math.max(.00001,dt)
     if(input.length()>.02){
       const theta=Math.atan2(-input.x,-input.y)-hero.rotation.y
       hero.rotation.y+=Math.atan2(Math.sin(theta),Math.cos(theta))*(1-Math.exp(-dt*14))
@@ -234,4 +246,5 @@ export function play(camera,rabbit,trees,onQuality) {
     camera.updateMatrixWorld()
     $('north').firstElementChild.style.transform='rotate('+yaw+'rad)'
   }
+  return controls
 }

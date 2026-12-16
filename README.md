@@ -4,9 +4,31 @@ A single-page Three.js meadow with a controllable rabbit, built for browsers wit
 
 ## Run locally
 
-Double-click **Alpenglow.html** to play offline. It contains the complete scene, models, scripts and textures.
+Double-click **Alpenglow.html** for solo play with the full scene and valley map. Multiplayer and chat need a shared server.
 
-For development use Node.js 22.12 or newer. Run `npm ci` on a fresh checkout, then `npm run dev`. Open the local URL printed by Vite. Use `npm run build` to regenerate both the standalone HTML and the static site in `dist`. Use `npm run preview` to test the build. Serve the `dist` files over HTTP at the site root.
+### Play together
+
+Use Node.js 22.12 or newer. On a fresh checkout run the following in the project folder.
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+Open [the local meadow](http://localhost:4173/) on this computer. For other devices on the same network, use the **Join on LAN** address printed by the server. Everyone needs to use the same running server. To restart an existing build just run `npm start`. Stop with Ctrl+C. The default bind address is `0.0.0.0` on port `4173`. Set `HOST=127.0.0.1` for local access only, or change `PORT` to use another port.
+
+Each new tab gets a rabbit with its own name and color. The first visitor starts on the original ridge. Later arrivals spawn at random nearby locations on dry ground. The shared meadow supports up to 64 visitors. If the room fills up, new visitors can still explore while their browser retries. People who leave disappear from the map and meadow. The server checks for broken connections every seven seconds and removes unresponsive rabbits after a missed heartbeat. A tab reconnecting within 90 seconds can reclaim its rabbit and position. If somebody occupies that spot, the server looks for a free spot nearby.
+
+**Chat** sends messages of up to 180 characters to everyone currently connected. The browser keeps the latest 60 chat entries for that page. The server keeps no chat history. **Join voice** requests microphone permission and starts a group conversation with up to eight participants. Use the mic button to mute, select another speaker's name to silence them locally, or choose **Leave** in Chat to stop the microphone. Leaving the page or losing the connection ends the call. Joining again requires a click.
+
+### Hosting and voice
+
+A plain HTTP LAN link supports movement, the map and text. For microphone access use localhost on the host machine or serve the site over HTTPS. Voice uses WebRTC between the participants. The default connection discovery service is Google's public STUN server. Some networks need a TURN relay. You can configure a JSON array of ICE servers through `VITE_ICE_SERVERS` before building. These settings are visible to browsers, so keep private relay secrets out of the build.
+
+For internet hosting, run the Node server with the built `dist` directory and forward both HTTPS and WebSocket upgrades for `/meadow` to it. Preserve the original Host header. A single process holds one room in memory. Static hosting alone provides the scene and map. Anyone who can reach the shared server can join, read the group chat and request voice access. Use a trusted network or put access controls on your host for private groups.
+
+For development run `npm run dev`. Rebuild with `npm run build` after changes to update both `dist` and the standalone HTML. Run `npm run preview` to test the build. Vite development and preview each provide their own multiplayer room. Run `npm test` for the real-socket multiplayer tests.
 
 ## Explore
 
@@ -18,12 +40,17 @@ For development use Node.js 22.12 or newer. Run `npm ci` on a fresh checkout, th
 | Orbit the rabbit | Drag the landscape |
 | Zoom | Wheel or camera distance slider |
 | Face north | N or compass |
+| Open or close the valley map | M or Map |
+| Open text and voice chat | Enter, T or Chat |
+| Close a dialog | Escape or its close button |
 | Return to the ridge | R |
 | Show or hide the interface | H |
 | Settings and pause | Escape or sliders |
 | Fullscreen | F where supported |
 
 Touch devices have a movement stick and jump button. Push the stick to its edge to sprint. Drag the rest of the view to orbit. The speaker toggles synthesized wind and birdsong. Sound starts muted.
+
+The map follows the actual terrain, trees, shoreline and cabins. Drag to pan, scroll or pinch to zoom, and select a player to locate them. **Face rabbit** turns your view toward that player. **Find me** centers your own marker. The setting and place names are fictional.
 
 The explorable area is bounded by a 564 m × 564 m square. The rabbit stays on dry land and collides with tree trunks and the cabin exteriors. The farther mountain ranges provide the horizon. The sun stays at a fixed low angle.
 
@@ -35,6 +62,8 @@ The explorable area is bounded by a 564 m × 564 m square. The rabbit stays on d
 - `src/lake.js` combines displaced water geometry with animated ripples, reflection rendering, depth-dependent color and shoreline shading.
 - `src/forest.js` switches nearby firs to 3D meshes, uses transparent tree cutouts in the distance and for the aspens, and places the cabin models, reeds and stones.
 - `src/play.js` handles keyboard, mouse, touch, camera collision, jumping and audio. `src/rabbit.js` animates the joints of the rabbit.
+- `src/social.js` connects the live roster, the WebSocket client, chat, voice, map and remote rabbit animations. Cloned rabbits share the original model and textures with separate skeletons.
+- `server/meadow.mjs` handles presence, movement validation, chat limits and session recovery. It shares collision checks with the browser. `server/voice.mjs` routes call setup between voice participants.
 - Graphics defaults to Auto. Select High for the densest grass or Performance for fewer blades and lower pixel count.
 
 ## Assets and sources

@@ -30,6 +30,7 @@ scene.view_settings.view_transform='AgX'
 scene.render.engine='CYCLES'
 scene.cycles.samples=16
 scene.cycles.use_denoising=True
+scene.cycles.transparent_max_bounces=32
 
 def collection(name,parent=None):
     c=bpy.data.collections.new(name)

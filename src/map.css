@@ -1,0 +1,218 @@
+#valley-map {
+  --chart: min(620px, 100dvh - 156px, 100vw - 306px);
+  --gold: #ffe2a8;
+  --line: #fff6dc30;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  max-height: calc(100dvh - 20px);
+  color: #fff9ec;
+  background: linear-gradient(124deg, #2c3d35ef, #192924ed 70%);
+  padding: 22px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#valley-map :is(.vm-heading, h2, h3, .vm-zoom, .vm-go, .vm-key div, .vm-roster button) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#valley-map .vm-heading {
+  justify-content: space-between;
+  margin: 0 1px 18px;
+}
+#valley-map h2 svg {width: 26px; color: var(--gold); stroke-width: 1.5}
+#valley-map .vm-close,
+#valley-map .vm-zoom button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+#valley-map .vm-close {box-shadow: inset 0 0 0 1px var(--line)}
+#valley-map .vm-close svg, #valley-map .vm-zoom svg {width: 18px}
+#valley-map button:enabled:hover {background-color: #ffffff19}
+#valley-map .vm-content {
+  display: grid;
+  grid-template-columns: var(--chart) 196px;
+  gap: 22px;
+}
+#valley-map .vm-chart {
+  position: relative;
+  width: var(--chart);
+  height: var(--chart);
+  overflow: hidden;
+  border-radius: 15px;
+  background: #d8cfa4;
+  color: #1b312b;
+  isolation: isolate;
+}
+#valley-map .vm-chart:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px #fff4c845, inset 0 0 30px #3e311844;
+}
+#valley-map canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  border-radius: inherit;
+}
+#valley-map canvas:focus-visible {outline: 2px solid var(--gold); outline-offset: -3px}
+#valley-map canvas:active {cursor: grabbing}
+#valley-map .vm-north {
+  position: absolute;
+  top: 3%;
+  right: 3%;
+  width: clamp(31px, 9%, 50px);
+  pointer-events: none;
+  stroke-width: 1.1;
+  filter: drop-shadow(0 0 2px #fff5dbdf);
+}
+#valley-map .vm-north text {font: bold 15px Georgia, serif; fill: currentColor; stroke: none}
+#valley-map .vm-bar {
+  position: absolute;
+  bottom: 26px;
+  left: 20px;
+  font-weight: 600;
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow: 0 0 3px #fff7da, 0 0 4px #fff7da;
+}
+#valley-map .vm-bar:after {
+  display: block;
+  content: "";
+  height: 5px;
+  border: 2px solid;
+  border-top: none;
+  filter: drop-shadow(0 0 1px #fff7da);
+}
+#valley-map .vm-zoom {
+  position: absolute;
+  bottom: 14px;
+  right: 14px;
+  gap: 1px;
+  color: #fff9ec;
+  background: #162922df;
+  box-shadow: 0 3px 12px #1b190c30;
+  border-radius: 30px;
+  padding: 2px;
+}
+#valley-map .vm-zoom button:disabled {opacity: .45; cursor: default}
+#valley-map .vm-side {
+  display: flex;
+  flex-direction: column;
+  height: var(--chart);
+  min-width: 0;
+}
+#valley-map h3 {
+  font: normal 24px Georgia, serif;
+  text-transform: none;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  letter-spacing: -.5px;
+  margin: 5px 0 16px;
+}
+#valley-map .vm-count {
+  background: #fff7dc1a;
+  border-radius: 20px;
+  padding: 3px 9px;
+  color: var(--gold);
+  font: 600 12px "Segoe UI", Arial, sans-serif;
+  letter-spacing: 0;
+}
+#valley-map .vm-roster {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #fff4d84d transparent;
+}
+#valley-map .vm-roster button {
+  flex: none;
+  padding: 11px 10px;
+  gap: 8px;
+  border-radius: 13px;
+  font-size: 14px;
+  font-weight: 500;
+  background: #ffffff09;
+}
+#valley-map .vm-roster button[aria-pressed=true] {
+  box-shadow: inset 0 0 0 1px #ffe5af73;
+  background: #fce1a813;
+}
+#valley-map .vm-roster button:focus-visible, #valley-map .vm-zoom button:focus-visible {outline-offset: -2px}
+#valley-map .vm-roster span {overflow: hidden; white-space: nowrap; text-overflow: ellipsis}
+#valley-map .vm-roster small {margin-left: auto; font-size: 12px; color: #fff9e8b8; white-space: nowrap}
+#valley-map .vm-roster svg {
+  width: 27px;
+  padding: 3px;
+  flex: none;
+  border-radius: 50%;
+  color: #172721;
+  background: var(--pin);
+  stroke-width: 1.8;
+}
+#valley-map .vm-go {
+  justify-content: center;
+  flex: none;
+  margin: 12px 0;
+  background: var(--gold);
+  color: #24362c;
+  border-radius: 24px;
+  padding: 11px 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+#valley-map .vm-go:enabled:hover {background: #ffedc8}
+#valley-map .vm-go svg {width: 18px}
+#valley-map .vm-key {
+  border-top: 1px solid var(--line);
+  margin-top: auto;
+  padding: 17px 0 4px 4px;
+  display: grid;
+  gap: 13px;
+  font-size: 13px;
+  color: #fff9ecd9;
+}
+#valley-map .vm-key h3 {margin: 0 0 3px; font-size: 21px; color: #fff9ec}
+#valley-map .vm-key span {margin-left: auto; color: #fff9e8b8; font-size: 12px}
+#valley-map .vm-key svg {width: 18px; color: var(--gold)}
+@media (max-height: 558px), (max-width: 717px) {
+  #valley-map .vm-key {display: none}
+}
+@media (max-height: 510px) {
+  #valley-map {--chart: min(100dvh - 98px, 100vw - 265px); padding: 12px; border-radius: 18px}
+  #valley-map .vm-heading {margin-bottom: 10px}
+  #valley-map h2 {font-size: 24px}
+  #valley-map .vm-content {gap: 14px}
+  #valley-map h3 {margin: 0 0 8px; font-size: 21px}
+}
+@media (max-width: 629px) and (min-height: 511px), (max-width: 489px) {
+  #valley-map {
+    --chart: max(224px, min(100vw - 50px, 100dvh - 251px));
+    padding: 14px;
+    border-radius: 20px;
+  }
+  #valley-map .vm-heading {margin-bottom: 12px}
+  #valley-map h2 {font-size: 25px}
+  #valley-map .vm-content {grid-template-columns: var(--chart); gap: 12px}
+  #valley-map .vm-side {height: auto}
+  #valley-map h3 {margin: 0 0 8px; font-size: 20px}
+  #valley-map .vm-roster {flex-direction: row; padding-bottom: 4px}
+  #valley-map .vm-roster button {max-width: 100%; padding: 8px 11px}
+  #valley-map .vm-go {margin: 7px 0 0}
+}
+

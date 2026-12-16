@@ -136,3 +136,26 @@ export function insideCabin(x,z,margin=.23) {
   }
   return false
 }
+
+// Keep spawned and networked rabbits on the same terrain as the local player.
+export function collisions(trees) {
+  const blocks=new Map()
+  for(const t of trees) {
+    if(Math.abs(t.x)>=288 || Math.abs(t.z)>=288)continue
+    const key=Math.floor(t.x/6)+1000*Math.floor(t.z/6)
+    if(!blocks.has(key))blocks.set(key,[])
+    blocks.get(key).push(t)
+  }
+  function hitsTree(x,z) {
+    const key=Math.floor(x/6)+1000*Math.floor(z/6)
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++) {
+      const list=blocks.get(key+i+j*1000)
+      if(list)for(const t of list)if((t.x-x)**2+(t.z-z)**2<(.18+t.h*.023)**2)return true
+    }
+    return false
+  }
+  function clear(x,z) {
+    return Math.abs(x)<282 && Math.abs(z)<282 && height(x,z)>.044 && !insideCabin(x,z) && !hitsTree(x,z)
+  }
+  return {hitsTree,clear}
+}

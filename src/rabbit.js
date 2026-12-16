@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { asset } from './world.js'
 
 const { sin, cos, PI, exp } = Math
@@ -38,20 +39,16 @@ function addFace({ Head, Nose }) {
   Head.add(eyes, glints)
   const whiskers = new THREE.BufferGeometry()
   whiskers.setAttribute('position', new THREE.Float32BufferAttribute(strands, 3))
-  Nose.add(new THREE.LineSegments(whiskers, new THREE.LineBasicMaterial({
+  const lines = new THREE.LineSegments(whiskers, new THREE.LineBasicMaterial({
     color: 0xfff4df, transparent: true, opacity: .24, depthWrite: false,
-  })))
-  return { eyes, glints }
+  }))
+  Nose.add(lines)
+  return { eyes, glints, lines }
 }
 
+let template
 export async function createRabbit() {
   const { scene } = await new GLTFLoader().loadAsync(asset('/models/rabbit.glb'))
-  const root = new THREE.Group()
-  root.name = 'Rabbit'
-  root.add(scene)
-  const scale = .72 / 1.819
-  scene.scale.setScalar(scale)
-  scene.rotation.y = PI
   const coat = scene.getObjectByName('Coat')
   coat.castShadow = coat.receiveShadow = true
   coat.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.8)
@@ -67,9 +64,23 @@ export async function createRabbit() {
     `)
   }
 
+  template = scene
+  return createPeerRabbit()
+}
+
+// Share the coat geometry and textures. Each visitor has their own skeleton.
+export function createPeerRabbit() {
+  const scene = clone(template)
+  const root = new THREE.Group()
+  root.name = 'Rabbit'
+  root.add(scene)
+  const scale = .72 / 1.819
+  scene.scale.setScalar(scale)
+  scene.rotation.y = PI
+  const coat = scene.getObjectByName('Coat')
   const bones = Object.fromEntries(coat.skeleton.bones.map(b => [b.name, b]))
   const { Chest, Head, Nose, Tail, Pelvis } = bones
-  const { eyes, glints } = addFace(bones)
+  const { eyes, glints, lines } = addFace(bones)
   const legs = ['L', 'R'].map(s => ({
     sign: s === 'L' ? 1 : -1,
     ear: bones['Ear'+s], tip: bones['Tip'+s], arm: bones['Arm'+s],
@@ -134,5 +145,14 @@ export async function createRabbit() {
     }
   }
   update(0, 0)
-  return { root, update }
+  function dispose() {
+    root.removeFromParent()
+    coat.skeleton.dispose()
+    for (const mesh of [eyes, glints, lines]) {
+      mesh.dispose?.()
+      mesh.geometry.dispose()
+      mesh.material.dispose()
+    }
+  }
+  return { root, update, dispose }
 }

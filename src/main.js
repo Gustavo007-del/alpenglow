@@ -6,6 +6,7 @@ import {meadow} from './meadow.js'
 import {huts,woods,banks} from './forest.js'
 import {createRabbit} from './rabbit.js'
 import {play,$} from './play.js'
+import {createSocial} from './social.js'
 
 async function start() {
   const scene=new THREE.Scene()
@@ -75,12 +76,14 @@ async function start() {
   }
   settings('auto')
   window.addEventListener('resize',resize)
-  const step=play(camera,rabbit,trees,settings)
+  const controls=play(camera,rabbit,trees,settings)
+  const social=createSocial({controls,scene,camera,rabbit,trees})
   const clock=new THREE.Clock()
   let time=0
   function draw(dt) {
     time+=dt
-    step(dt,time)
+    controls.update(dt,time)
+    social.update(dt,time)
     const p=rabbit.root.position
     uniforms.bunny.value.copy(p)
     uniforms.clock.value=time
@@ -91,6 +94,7 @@ async function start() {
     renderer.render(scene,camera)
   }
   progress(90)
+  await social.ready
   await new Promise(done=>requestAnimationFrame(done))
   draw(0)
   progress(100)
