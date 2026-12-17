@@ -2,11 +2,19 @@
 
 A single-page Three.js meadow with a controllable rabbit, built for browsers with WebGL 2. All of the geometry, textures, and animation data needed at runtime are served locally. The reference screenshot is not used in the scene.
 
+## Join the live meadow
+
+Open [Alpenglow](https://alpenglow-zeta.vercel.app/) from anywhere with an internet connection. Share that same URL with friends. Each new browser tab gets a rabbit, a name and a random patch of open grass at least 12 m from the other rabbits. Open **Map** or press **M** to locate anyone in the valley. To meet at the original ridge, press **R** or choose **Return to start** in Settings.
+
+The shared meadow supports 64 visitors. New arrivals retry when the room is full. Closing a page removes its rabbit. The server checks unresponsive connections every seven seconds. If a worker disappears, its players expire after 22 seconds without a heartbeat, at the next cleanup. A tab that reconnects within 90 seconds can reclaim its rabbit and position. If somebody occupies that spot, the server looks for a free spot nearby.
+
+**Chat** sends messages of up to 180 characters to everyone currently connected. The browser keeps the latest 60 chat entries for that page. The server keeps no chat history. **Join voice** requests microphone permission and starts a group conversation with up to eight participants. Use the mic button to mute, select another speaker's name to silence them locally, or choose **Leave** in Chat to stop the microphone. Leaving the page or losing the connection ends the call. Joining again requires a click.
+
 ## Run locally
 
 Double-click **Alpenglow.html** for solo play with the full scene and valley map. Multiplayer and chat need a shared server.
 
-### Play together
+### Start an independent local room
 
 Use Node.js 22.12 or newer. On a fresh checkout run the following in the project folder.
 
@@ -18,17 +26,15 @@ npm start
 
 Open [the local meadow](http://localhost:4173/) on this computer. For other devices on the same network, use the **Join on LAN** address printed by the server. Everyone needs to use the same running server. To restart an existing build just run `npm start`. Stop with Ctrl+C. The default bind address is `0.0.0.0` on port `4173`. Set `HOST=127.0.0.1` for local access only, or change `PORT` to use another port.
 
-Each new tab gets a rabbit with its own name and color. The first visitor starts on the original ridge. Later arrivals spawn at random nearby locations on dry ground. The shared meadow supports up to 64 visitors. If the room fills up, new visitors can still explore while their browser retries. People who leave disappear from the map and meadow. The server checks for broken connections every seven seconds and removes unresponsive rabbits after a missed heartbeat. A tab reconnecting within 90 seconds can reclaim its rabbit and position. If somebody occupies that spot, the server looks for a free spot nearby.
-
-**Chat** sends messages of up to 180 characters to everyone currently connected. The browser keeps the latest 60 chat entries for that page. The server keeps no chat history. **Join voice** requests microphone permission and starts a group conversation with up to eight participants. Use the mic button to mute, select another speaker's name to silence them locally, or choose **Leave** in Chat to stop the microphone. Leaving the page or losing the connection ends the call. Joining again requires a click.
-
 ### Hosting and voice
 
 A plain HTTP LAN link supports movement, the map and text. For microphone access use localhost on the host machine or serve the site over HTTPS. Voice uses WebRTC between the participants. The default connection discovery service is Google's public STUN server. Some networks need a TURN relay. You can configure a JSON array of ICE servers through `VITE_ICE_SERVERS` before building. These settings are visible to browsers, so keep private relay secrets out of the build.
 
-For internet hosting, run the Node server with the built `dist` directory and forward both HTTPS and WebSocket upgrades for `/meadow` to it. Preserve the original Host header. A single process holds one room in memory. Static hosting alone provides the scene and map. Anyone who can reach the shared server can join, read the group chat and request voice access. Use a trusted network or put access controls on your host for private groups.
+The live Vercel deployment routes `/meadow` to the Node WebSocket server in `api/meadow.js`. The Neon integration supplies `DATABASE_URL_UNPOOLED` on the server. A direct PostgreSQL connection is required for LISTEN / NOTIFY. The function initializes its presence table on demand. Never put this URL in client code or a Vite public variable. Production and previews use separate room keys. Browser sockets renew ahead of the function deadline. A successful handoff keeps the player and their voice call active.
 
-For development run `npm run dev`. Rebuild with `npm run build` after changes to update both `dist` and the standalone HTML. Run `npm run preview` to test the build. Vite development and preview each provide their own multiplayer room. Run `npm test` for the real-socket multiplayer tests.
+PostgreSQL coordinates names, spawns, short-lived reconnection tickets and active positions. It stores ticket hashes and relays chat and voice setup without storing message history. Stale entries are purged on subsequent activity. Anyone with the website link can join, view all players on the map and participate in group chat. Voice audio goes directly between participants. Availability depends on the hosting and database plan quotas.
+
+For development run `npm run dev`. Rebuild with `npm run build` after changes to update both `dist` and the standalone HTML. Run `npm run preview` to test the build. Vite development and preview each provide their own multiplayer room. Run `npm test` for the real-socket multiplayer tests. To include the separate two-server tests, provide `MEADOW_TEST_DATABASE_URL` with a direct connection string for a test database.
 
 ## Explore
 

@@ -44,13 +44,31 @@ export function createSocial({controls,scene,camera,rabbit,trees}) {
     refresh(state)
   }
   function add(player) {
+    const previous = players.get(player.id)
+    if (previous) return Object.assign(previous,player)
     players.set(player.id,player)
     visitors.add(player)
+  }
+  function renew(packet) {
+    // Keep the existing poses, skeletons, voice peers, and map selection.
+    // Reconcile membership in case anyone joined or left during the handoff.
+    const roster = new Set(packet.players.map(p=>p.id))
+    for (const id of players.keys()) {
+      if (id === me.id || roster.has(id)) continue
+      players.delete(id)
+      visitors.remove(id)
+    }
+    Object.assign(me,packet.self)
+    for (const other of packet.players) add(other)
+    lastMove = undefined
+    if (resetting) resetting = send({type:'reset'})
+    refresh()
   }
   function receive(packet) {
     const player = players.get(packet.id)
     switch (packet.type) {
       case 'welcome':
+        if (packet.rotated && me?.id === packet.self.id) return renew(packet)
         me = {...packet.self,self:true}
         controls.place(me)
         add(me)
@@ -58,6 +76,7 @@ export function createSocial({controls,scene,camera,rabbit,trees}) {
         if (packet.resumed) chat.event('Welcome back, '+me.name+'.')
         return refresh()
       case 'join':
+        if (players.has(packet.player.id)) return
         add(packet.player)
         chat.event(packet.player.name+' joined the meadow.')
         return refresh()

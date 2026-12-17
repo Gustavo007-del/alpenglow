@@ -5,7 +5,8 @@ import { createServer } from 'node:http'
 import { setTimeout as wait } from 'node:timers/promises'
 import { WebSocket } from 'ws'
 import { attachMeadow } from '../server/meadow.mjs'
-import { walkable } from '../server/terrain.mjs'
+import { prepareTerrain, spawn, walkable } from '../server/terrain.mjs'
+import { forest, height, shore } from '../src/world.js'
 
 async function room(t, options) {
   const server = createServer()
@@ -46,19 +47,31 @@ async function room(t, options) {
   }
 }
 
-const move = { type: 'move', x: .6, z: -.5, speed: 4, air: .7, yaw: 1.5 }
+function stepFrom(player) {
+  const mm = n => Math.round(n * 1000) / 1000
+  return { type: 'move', x: mm(player.x + .6), z: mm(player.z - .5), speed: 4, air: .7, yaw: 1.5 }
+}
+
+function checkSpawn({ x, z }, players) {
+  assert.ok(walkable(x, z))
+  assert.ok(Math.hypot(x, z) >= 12, 'the ridge stays clear for explicit resets')
+  assert.ok(forest(x, z) <= .23 && shore(x, z) >= 8, 'open meadow away from water')
+  assert.ok(walkable(x, z + 5) && Math.abs(height(x, z + 5) - height(x, z)) <= 1.5, 'camera clearance')
+  for (const other of players) assert.ok(Math.hypot(x - other.x, z - other.z) >= 12, 'new rabbits spawn apart')
+}
 
 test('new rabbits see one another and share movement, landing, chat and reset', async t => {
   const visit = await room(t)
   const alice = await visit(), bob = await visit()
-  assert.deepEqual([alice.self.x, alice.self.z], [0, 0])
+  checkSpawn(alice.self, [])
   assert.deepEqual(alice.welcome.players, [])
   assert.equal(alice.welcome.resumed, false)
   assert.notEqual(alice.self.color, bob.self.color)
-  assert.ok(Math.abs(bob.self.x) < 2.3 && bob.self.z < -2.5 && bob.self.z > -5.7)
+  checkSpawn(bob.self, [alice.self])
   assert.deepEqual(bob.welcome.players, [alice.self])
   assert.deepEqual(await alice.next('join'), { type: 'join', player: bob.self })
   assert.equal('token' in bob.self, false)
+  const move = stepFrom(alice.self)
   alice.send({ ...move, id: bob.self.id, name: 'Impostor' })
   const { type, ...pose } = move
   assert.deepEqual((await bob.next('moves')).players, [{ id: alice.self.id, ...pose }])
@@ -73,13 +86,15 @@ test('new rabbits see one another and share movement, landing, chat and reset', 
   assert.equal(chat.name, alice.self.name)
   assert.equal(chat.id, alice.self.id)
   alice.send({ type: 'reset' })
-  assert.deepEqual((await alice.next('position')).player, alice.self)
+  assert.deepEqual((await alice.next('position')).player, { ...alice.self, x: 0, z: 0 })
   assert.equal((await bob.next('moves')).players[0].x, 0)
 })
 
 test('occupied resets and returns choose a nearby spot without stacking rabbits', async t => {
   const visit = await room(t)
   const alice = await visit(), bob = await visit()
+  alice.send({ type: 'reset' })
+  assert.equal((await alice.next('position')).player.x, 0)
   bob.send({ type: 'reset' })
   const reset = (await bob.next('position')).player
   assert.ok(Math.abs(reset.x) >= 1.25 && Math.abs(reset.x) <= 1.5)
@@ -101,6 +116,7 @@ test('leave and broken sockets disappear immediately, tokens resume safely and e
   const visit = await room(t, { resumeMs: 800 })
   const alice = await visit(), bob = await visit()
   const token = alice.welcome.token
+  const move = stepFrom(alice.self)
   alice.send(move)
   alice.send({ type: 'voice', enabled: true })
   await bob.next('voice')
@@ -138,9 +154,10 @@ test('invalid frames, chat spam, cross-origin connections and impossible poses a
   const visit = await room(t)
   await assert.rejects(visit({ origin: 'https://different.example' }), /403/)
   const observer = await visit(), bad = await visit()
+  const move = stepFrom(bad.self)
   bad.socket.send('{')
   await bad.next('error')
-  for (const fields of [{ x: null }, { air: 99 }, { z: -500 }, { speed: -1 }, { yaw: 'x' }, { x: 20 }]) {
+  for (const fields of [{ x: null }, { air: 99 }, { z: -500 }, { speed: -1 }, { yaw: 'x' }, { x: bad.self.x + 20 }]) {
     bad.send({ ...move, ...fields })
     assert.deepEqual((await bad.next('position')).player, bad.self)
   }
@@ -208,10 +225,7 @@ test('a full meadow has unique safe spawns, stable names and a bounded player co
   const players = clients.map(c => c.self)
   assert.equal(new Set(players.map(p => p.name)).size, 64)
   assert.equal(new Set(players.map(p => p.id)).size, 64)
-  for (const p of players) {
-    assert.ok(walkable(p.x, p.z))
-    for (const q of players) if (q !== p) assert.ok(Math.hypot(p.x - q.x, p.z - q.z) > 1.25)
-  }
+  for (const p of players) checkSpawn(p, players.filter(q => q !== p))
   const extra = await visit({ handshake: false })
   extra.send({ type: 'hello' })
   assert.match((await extra.next('error')).message, /full/)
@@ -221,4 +235,17 @@ test('a full meadow has unique safe spawns, stable names and a bounded player co
   const next = await visit()
   assert.equal(next.welcome.players.length, 63)
   assert.equal(players.some(p => p.name === next.self.name), false)
+  checkSpawn(next.self, next.welcome.players)
+})
+
+test('repeated random misses still give all 64 visitors separate meadow positions', t => {
+  prepareTerrain()
+  const online = new Map()
+  // Force the random candidate to be the reserved ridge every time.
+  t.mock.method(Math, 'random', () => .5)
+  for (let i = 0; i < 64; i++) {
+    const player = spawn(online)
+    checkSpawn(player, [...online.values()].map(p => p.player))
+    online.set(i, { player })
+  }
 })

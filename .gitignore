@@ -4,3 +4,6 @@ Alpenglow.html
 .qa
 *.blend1
 __pycache__
+
+.vercel
+.env*

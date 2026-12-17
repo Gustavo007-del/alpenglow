@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/meadow.js": { "maxDuration": 300 }
+  },
+  "rewrites": [
+    { "source": "/meadow", "destination": "/api/meadow" }
+  ]
+}

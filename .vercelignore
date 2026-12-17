@@ -1,0 +1,12 @@
+.qa/
+blender/
+*.blend*
+*.zip
+Alpenglow-preview.jpg
+Alpenglow.html
+tests/
+.env*
+scripts/cabin-assets/
+scripts/*.py
+AGENTS.md
+README.md

@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import test from 'node:test'
+import { setTimeout as wait } from 'node:timers/promises'
+import { WebSocket } from 'ws'
+import { attachMeadow } from '../server/meadow.mjs'
+
+// Opt in explicitly. Ordinary tests never connect to the deployment database.
+const databaseUrl = process.env.MEADOW_TEST_DATABASE_URL
+const options = { skip: !databaseUrl && 'Set MEADOW_TEST_DATABASE_URL to test PostgreSQL' }
+
+async function cluster(t) {
+  const room = 'test' + randomBytes(10).toString('hex')
+  const sockets = [], nodes = [], frames = [], secrets = new Set([databaseUrl])
+  t.after(async () => {
+    for (const socket of sockets) socket.terminate()
+    await Promise.all(nodes.map(async ({ meadow, server }) => {
+      await meadow.close()
+      await new Promise(resolve => server.close(resolve))
+    }))
+    // A token belongs only in its owner's welcome. Check all frames, including
+    // asynchronous broadcasts received before another client's welcome.
+    for (const text of frames) {
+      assert.ok(!/"(?:token|password|databaseUrl|secret)"\s*:|postgres(?:ql)?:\/\//i.test(text),
+        'Private field appeared on the wire')
+      for (const secret of secrets) assert.ok(!text.includes(secret), 'Credential exposed to a client')
+    }
+  })
+
+  async function endpoint(path) {
+    const server = createServer()
+    const meadow = await attachMeadow(server, { databaseUrl, room })
+    nodes.push({ meadow, server })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const host = '127.0.0.1:' + server.address().port
+    return async function visit(hello = {}) {
+      const socket = new WebSocket('ws://' + host + path, { origin: 'http://' + host })
+      sockets.push(socket)
+      const messages = []
+      socket.on('message', raw => {
+        const packet = JSON.parse(raw)
+        messages.push(packet)
+        const publicFields = { ...packet }
+        if (packet.type === 'welcome') delete publicFields.token
+        frames.push(JSON.stringify(publicFields))
+      })
+      async function next(type, matches = () => true) {
+        const deadline = Date.now() + 15000
+        while (Date.now() < deadline) {
+          const i = messages.findIndex(m => m.type === type && matches(m))
+          if (i >= 0) return messages.splice(i, 1)[0]
+          if (socket.readyState === WebSocket.CLOSED) break
+          await wait(20)
+        }
+        assert.fail('Missing ' + type + ' on ' + path + ', socket state ' + socket.readyState)
+      }
+      await once(socket, 'open')
+      const send = packet => socket.send(JSON.stringify(packet))
+      send({ type: 'hello', ...hello })
+      const welcome = await next('welcome')
+      assert.ok(typeof welcome.token === 'string' && welcome.token.length > 0)
+      secrets.add(welcome.token)
+      if (!hello.token) assert.equal(secrets.size, sockets.length + 1, 'Each visitor needs a private token')
+      return { socket, send, next, messages, welcome, self: welcome.self }
+    }
+  }
+
+  return [await endpoint('/meadow'), await endpoint('/api/meadow')]
+}
+
+test('PostgreSQL shares spawns, movement, chat, departures and reconnects across servers', options, async t => {
+  const [west, east] = await cluster(t)
+  const a = await west(), b = await east(), observer = await west()
+  assert.equal(a.welcome.players.length, 0)
+  assert.deepEqual(b.welcome.players.map(p => p.id), [a.self.id])
+  assert.equal((await a.next('join')).player.id, b.self.id)
+  assert.equal((await b.next('join')).player.id, observer.self.id)
+  const players = [a.self, b.self, observer.self]
+  assert.equal(new Set(players.map(p => p.name)).size, players.length)
+  for (const p of players) {
+    for (const q of players) if (p !== q) assert.ok(Math.hypot(p.x - q.x, p.z - q.z) >= 12)
+  }
+
+  const x = Math.round((a.self.x + .6) * 1000) / 1000
+  const z = Math.round((a.self.z - .5) * 1000) / 1000
+  a.send({ type: 'move', x, z, speed: 4, air: .4, yaw: 1 })
+  await b.next('moves', m => m.players.some(p => p.id === a.self.id && p.x === x && p.z === z && p.yaw === 1))
+  b.send({ type: 'chat', text: 'Across the lake', id: a.self.id })
+  for (const client of [a, b, observer]) {
+    const message = await client.next('chat')
+    assert.equal(message.text, 'Across the lake')
+    assert.equal(message.id, b.self.id)
+  }
+
+  a.send({ type: 'voice', enabled: true })
+  await b.next('voice', m => m.id === a.self.id && m.enabled)
+  a.socket.terminate()
+  for (const client of [b, observer]) await client.next('leave', m => m.id === a.self.id)
+  const back = await east({ token: a.welcome.token })
+  assert.equal(back.welcome.resumed, true)
+  assert.equal(back.self.id, a.self.id)
+  assert.equal(back.self.name, a.self.name)
+  assert.equal(back.self.voice, false)
+  assert.deepEqual([back.self.x, back.self.z], [x, z])
+  assert.equal(back.welcome.players.length, 2)
+  await observer.next('join', m => m.player.id === a.self.id)
+  back.send({ type: 'leave' })
+  await observer.next('leave', m => m.id === a.self.id)
+})
+
+test('PostgreSQL routes private voice signals and rotates a live socket without a false departure', options, async t => {
+  const [west, east] = await cluster(t)
+  const a = await west(), b = await east(), observer = await west()
+  const clients = [a, b, observer]
+  for (const client of clients) {
+    client.send({ type: 'voice', enabled: true })
+    for (const peer of clients) await peer.next('voice', m => m.id === client.self.id && m.enabled)
+  }
+  const offer = { description: { type: 'offer', sdp: 'v=0\r\n' } }
+  a.send({ type: 'signal', to: b.self.id, from: observer.self.id, data: offer })
+  const signal = await b.next('signal')
+  assert.equal(signal.from, a.self.id)
+  assert.deepEqual(signal.data, offer)
+
+  const rotated = await east({ token: a.welcome.token, rotate: true })
+  assert.equal(rotated.welcome.resumed, true)
+  assert.equal(rotated.welcome.rotated, true)
+  assert.equal(rotated.self.id, a.self.id)
+  assert.equal(rotated.self.voice, true)
+  assert.deepEqual(rotated.welcome.players.map(p => p.id).sort(), [b.self.id, observer.self.id].sort())
+  a.socket.terminate()
+  const answer = { description: { type: 'answer', sdp: 'v=0\r\n' } }
+  observer.send({ type: 'signal', to: a.self.id, data: answer })
+  const reply = await rotated.next('signal')
+  assert.equal(reply.from, observer.self.id)
+  assert.deepEqual(reply.data, answer)
+  // Wait for cross-server traffic after the handover before checking queues.
+  rotated.send({ type: 'chat', text: 'Still here' })
+  for (const client of [observer, b]) {
+    await client.next('chat', m => m.id === a.self.id && m.text === 'Still here')
+    assert.equal(client.messages.some(m => m.type === 'leave' && m.id === a.self.id), false)
+    assert.equal(client.messages.some(m => m.type === 'signal'), false, 'Signal reached an unintended listener')
+  }
+})

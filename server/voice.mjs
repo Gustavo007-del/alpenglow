@@ -38,10 +38,13 @@ export function setVoice(peer, enabled, online, broadcast, reply) {
   broadcast(state)
 }
 
-export function signal(peer, message, online, send) {
+export function signal(peer, message, online, send, relay) {
   if (!peer.player.voice || !peer.allowSignal()) return
   const target = online.get(message.to)
-  if (!target?.player.voice || target === peer) return
+  if (target === peer || typeof message.to !== 'string' || message.to.length > 32) return
   const data = signalingData(message.data)
-  if (data) send(target.socket, { type: 'signal', from: peer.player.id, data })
+  if (!data) return
+  const event = { type: 'signal', from: peer.player.id, data }
+  if (target?.player.voice) send(target.socket,event)
+  else if (!target) relay?.({...event,to:message.to})
 }
