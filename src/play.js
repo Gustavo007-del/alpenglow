@@ -123,6 +123,21 @@ export function play(camera,rabbit,trees,onQuality) {
     else await document.documentElement.requestFullscreen()
   }
   $('fullscreen').onclick=full
+  const gyro=$('gyro')
+  const savedLook=localStorage.getItem('alpenglow-look-mode')
+  let gyroMode=savedLook==='gyro', pointerX=.5, pointerY=.5
+  function setLookMode(value) {
+    gyroMode=value
+    gyro?.setAttribute('aria-pressed',String(value))
+    if(gyro)gyro.title=gyro.ariaLabel=value?'Pointer gyro on':'Enable pointer gyro'
+    document.body.classList.toggle('gyro-look',value)
+    localStorage.setItem('alpenglow-look-mode',value?'gyro':'drag')
+    drag=null
+  }
+  if(gyro) {
+    setLookMode(gyroMode)
+    gyro.onclick=()=>setLookMode(!gyroMode)
+  }
   if(!document.fullscreenEnabled)$('fullscreen').hidden=true
   document.onfullscreenchange=()=>{
     $('fullscreen').ariaPressed=String(!!document.fullscreenElement)
@@ -156,11 +171,20 @@ export function play(camera,rabbit,trees,onQuality) {
   for(const b of document.querySelectorAll('button'))b.addEventListener('click',()=>b.blur())
   let drag=null
   el.onpointerdown=e=>{
-    if(drag || e.button!==0)return
+    if(gyroMode || drag || e.button!==0)return
     el.setPointerCapture(e.pointerId)
     drag=e
   }
   el.onpointermove=e=>{
+    pointerX=e.clientX/innerWidth
+    pointerY=e.clientY/innerHeight
+    if(gyroMode && e.pointerType==='mouse' && !document.querySelector('dialog[open]')) {
+      const nx=clamp((pointerX-.5)*2,-1,1)
+      const ny=clamp((pointerY-.5)*2,-1,1)
+      yaw=-nx*.64
+      pitch=clamp(.14+ny*.35,-.29,.62)
+      return
+    }
     if(!drag || e.pointerId!==drag.pointerId)return
     yaw-=(e.clientX-drag.clientX)*.0048
     pitch=clamp(pitch+(e.clientY-drag.clientY)*.0038,-.29,1.06)
@@ -195,6 +219,10 @@ export function play(camera,rabbit,trees,onQuality) {
   joy.onlostpointercapture=e=>{held.delete(e.pointerId);stopStick()}
   const down=(a,b)=>Number(keys.has(a)||keys.has(b))
   function update(dt,time) {
+    if(gyroMode && matchMedia('(pointer:fine)').matches) {
+      yaw=THREE.MathUtils.damp(yaw,-clamp((pointerX-.5)*1.28,-.64,.64),7,dt)
+      pitch=THREE.MathUtils.damp(pitch,clamp(.14+(pointerY-.5)*.7,-.29,.62),7,dt)
+    }
     input.set(down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),down('KeyS','ArrowDown')-down('KeyW','ArrowUp'))
     input.add(stick).clampLength(0,1)
     const running=down('ShiftLeft','ShiftRight')||stick.length()>.88

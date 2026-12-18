@@ -11,6 +11,7 @@ button:active{transform:scale(.95)}
 #app{touch-action:none;user-select:none}
 #view{display:block;cursor:grab;outline:none}
 #view:active{cursor:grabbing}
+.gyro-look #view,.gyro-look #view:active{cursor:crosshair}
 #veil,#hud{pointer-events:none}
 #veil{background:linear-gradient(180deg,rgba(15,25,32,.24),transparent 18%,transparent 74%,rgba(8,18,13,.34)),radial-gradient(ellipse at 50% 42%,transparent 56%,rgba(34,23,5,.14))}
 #hud{transition:opacity .35s}
