@@ -29,6 +29,64 @@ function obstructed(eye, point, distance) {
 export function createVisitors(scene,camera,rabbit) {
   const visitors = new Map(), point = new Vector3()
   const labels = [], placed = []
+  const edges=[], visibleEdges=[]
+  let nextEdge=0
+  function directions(now) {
+    if(now<nextEdge || !visitors.size)return
+    nextEdge=now+80
+    edges.length=visibleEdges.length=0
+    const origin=rabbit.root.position, m=camera.matrixWorld.elements
+    const cx=innerWidth/2, cy=innerHeight/2
+    const rx=Math.max(24,cx-58), ry=Math.max(20,cy-(cy<220?76:104))
+    for(const peer of visitors.values()){
+      const p=peer.avatar.root.position, dx=p.x-origin.x, dz=p.z-origin.z
+      const d2=dx*dx+dz*dz
+      if(d2<10000){
+        point.copy(p)
+        point.y+=.38
+        point.project(camera)
+        if(Math.abs(point.z)>1 || Math.abs(point.x)>1 || Math.abs(point.y)>1){
+          // Horizontal camera axes keep bearings stable even behind the camera.
+          const x=dx*m[0]+dz*m[2], y=dz*m[0]-dx*m[2]
+          const scale=1/Math.max(Math.abs(x)/rx,Math.abs(y)/ry,.001)
+          peer.ex=Math.round(cx+x*scale)
+          peer.ey=Math.round(cy+y*scale)
+          peer.angle=Math.atan2(y,x)
+          peer.range=Math.round(Math.sqrt(d2))
+          edges.push(peer)
+          continue
+        }
+      }
+      if(peer.edge)peer.edge.hidden=true
+    }
+    edges.sort((a,b)=>a.range-b.range)
+    for(const peer of edges){
+      const near=visibleEdges.find(p=>Math.abs(p.ex-peer.ex)<116 && Math.abs(p.ey-peer.ey)<62)
+      if(near){
+        near.extra++
+        if(peer.edge)peer.edge.hidden=true
+        continue
+      }
+      peer.extra=0
+      visibleEdges.push(peer)
+    }
+    for(const peer of visibleEdges){
+      if(!peer.edge){
+        const el=peer.edge=document.createElement('div')
+        el.className='rabbit-edge'
+        el.style.setProperty('--tint',peer.player.color)
+        el.append(document.createElement('b'),document.createElement('small'))
+        el.firstChild.textContent=peer.player.name
+        peer.label.tag.parentNode.append(el)
+      }
+      const el=peer.edge
+      el.hidden=false
+      el.style.transform='translate('+peer.ex+'px,'+peer.ey+'px)'
+      el.style.setProperty('--bearing',peer.angle+'rad')
+      const text=peer.range+' m'+(peer.extra?' · +'+peer.extra:'')
+      if(el.lastChild.textContent!==text)el.lastChild.textContent=text
+    }
+  }
   let own
   function add(player) {
     if (player.self) {
@@ -46,6 +104,7 @@ export function createVisitors(scene,camera,rabbit) {
     const peer = visitors.get(id)
     if (!peer) return
     peer.label.tag.remove()
+    peer.edge?.remove()
     peer.avatar.dispose()
     visitors.delete(id)
   }
@@ -118,6 +177,12 @@ export function createVisitors(scene,camera,rabbit) {
     for (const peer of visitors.values()) {
       const {avatar,player:p,phase} = peer
       const {position,rotation} = avatar.root
+      if(peer.binding!==p.vine){
+        peer.binding=p.vine
+        position.set(p.x,0,p.z)
+        rotation.y=p.yaw
+        peer.air=p.air
+      }
       const dx = p.x-position.x, dz = p.z-position.z
       const alpha = dx*dx+dz*dz > 16 ? 1 : 1-Math.exp(-dt*18)
       position.x += dx*alpha
@@ -130,6 +195,7 @@ export function createVisitors(scene,camera,rabbit) {
       project(peer.label,position,now,speaking.has(p.id))
     }
     if (labels.length) placeLabels()
+    directions(now)
   }
   return {add,remove,clear,say,update}
 }

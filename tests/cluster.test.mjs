@@ -115,6 +115,30 @@ test('PostgreSQL shares spawns, movement, chat, departures and reconnects across
   await observer.next('leave', m => m.id === a.self.id)
 })
 
+test('PostgreSQL resolves simultaneous vine casts and preserves the lock through a socket rotation',options,async t=>{
+  const [west,east]=await cluster(t)
+  const a=await west(), b=await east(), c=await east()
+  for(const client of [a,b,c]){
+    client.send({type:'reset'})
+    await client.next('position')
+  }
+  await a.next('moves',e=>e.players.some(p=>p.id===c.self.id && p.z===0))
+  for(const client of [a,c])client.send({type:'vine',target:b.self.id})
+  const {vine}=await b.next('vine')
+  const loser=vine.by===a.self.id?c:a
+  assert.match((await loser.next('vine-error')).message,/protected/)
+  for(const client of [a,c])assert.deepEqual((await client.next('vine')).vine,vine)
+  const rotated=await west({token:b.welcome.token,rotate:true})
+  assert.deepEqual(rotated.self.vine,vine)
+  rotated.send({type:'move',x:2,z:0,yaw:0,speed:1,air:.5})
+  rotated.send({type:'reset'})
+  assert.equal((await rotated.next('position')).player.x,vine.x)
+  rotated.socket.close()
+  await c.next('leave',m=>m.id===b.self.id)
+  const back=await east({token:b.welcome.token})
+  assert.equal(back.self.vine,undefined)
+})
+
 test('PostgreSQL isolates private chat and audio across workers', options, async t => {
   const [west,east]=await cluster(t)
   const a=await west(), b=await east(), observer=await east()

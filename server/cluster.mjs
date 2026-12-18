@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { Client } from 'pg'
 import { spawn } from './terrain.mjs'
 import {voiceEvent} from './voice.mjs'
+import {castVine,bindVine} from './vines.mjs'
 
 const hash = value => createHash('sha256').update(value).digest('hex')
 const key = () => randomBytes(24).toString('base64url')
@@ -122,6 +123,7 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
       const online = new Map(rows.filter(r=>r.connected && r !== saved).map(r=>[r.player.id,r]))
       if (online.size >= capacity) return {full:true}
       const player = saved ? saved.player : create(online,identity)
+      if (!rotated) delete player.vine
       if (saved && !rotated) Object.assign(player,spawn(online,player),{speed:0,air:0,voice:false})
       if (!saved || saved.ticket!==digest) token = key()
       const owner = key()
@@ -137,10 +139,29 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
 
   function leave({player,owner}) {
     return run(async client => {
-      const result = await client.query(`UPDATE alpenglow_presence SET connected=false,touched=now(),player=$4
+      const result = await client.query(`UPDATE alpenglow_presence SET connected=false,touched=now(),
+        player=player || ($4::jsonb - 'vineReady' - 'vine')
         WHERE room=$1 AND id=$2 AND owner=$3 AND connected`,[room,player.id,owner,player])
       if (!result.rowCount) return
       await notify(client,{type:'leave',id:player.id})
+    })
+  }
+
+  function vine({player,owner},target) {
+    return locked(async client=>{
+      // Serialize competing casts with joins and lock the two latest poses.
+      const {rows}=await client.query(`SELECT player,owner FROM alpenglow_presence
+        WHERE room=$1 AND ${active} AND id IN ($2,$3) FOR UPDATE`,[room,player.id,target])
+      const actor=rows.find(r=>r.owner===owner)?.player
+      const victim=rows.find(r=>r.player.id===target)?.player
+      const event=castVine(actor,victim)
+      if(event.error)return event
+      actor.vineReady=event.ready
+      bindVine(victim,event.vine)
+      await client.query(`UPDATE alpenglow_presence SET player=CASE WHEN id=$2 THEN $4::jsonb ELSE $5::jsonb END
+        WHERE room=$1 AND id IN ($2,$3)`,[room,player.id,target,actor,victim])
+      await notify(client,event)
+      return event
     })
   }
 
@@ -180,7 +201,9 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
     run(client => client.query(`WITH moved AS (
       UPDATE alpenglow_presence AS p SET player=p.player || m.pose, touched=now()
       FROM jsonb_to_recordset($2::jsonb) AS m(owner text,pose jsonb)
-      WHERE p.room=$1 AND p.owner=m.owner AND p.connected RETURNING m.pose
+      WHERE p.room=$1 AND p.owner=m.owner AND p.connected
+        AND COALESCE((p.player->'vine'->>'until')::bigint,0)<=extract(epoch FROM now())*1000
+      RETURNING m.pose
     ) SELECT pg_notify($3,json_build_object('source',$4::text,'event',
         json_build_object('type','moves','players',json_agg(pose)))::text)
       FROM moved HAVING count(*)>0`,[room,JSON.stringify(batch),channel,source]))
@@ -199,7 +222,7 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
   }
 
   return {
-    join,leave,heartbeat,move,voice,close,
+    join,leave,heartbeat,move,voice,vine,close,
     publish:event=>run(client=>notify(client,event)),
     pause:()=>{ clearTimeout(idle);idle=setTimeout(close,2000);idle.unref() }
   }

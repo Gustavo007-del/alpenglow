@@ -82,7 +82,7 @@ export function play(camera,rabbit,trees,onQuality) {
     hideAt=Infinity
   }
   const controls={
-    update,place,stop,
+    update,place,stop,rooted:false,
     face(x,z){
       const p=hero.position
       yaw=Math.atan2(p.x-x,p.z-z)
@@ -95,6 +95,7 @@ export function play(camera,rabbit,trees,onQuality) {
     }
   }
   function reset(){
+    if(controls.rooted)return
     place({x:0,z:0,yaw:-1.18},true)
     controls.onReset?.()
   }
@@ -129,7 +130,7 @@ export function play(camera,rabbit,trees,onQuality) {
     $('fullscreen').ariaLabel=document.fullscreenElement?'Exit fullscreen':'Enter fullscreen'
   }
   soundscape()
-  const jump=()=>{if(air===0)vertical=5.32}
+  const jump=()=>{if(!controls.rooted && air===0)vertical=5.32}
   $('jump').onpointerdown=jump
   window.addEventListener('keydown',e=>{
     if(document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey || e.isComposing)return
@@ -197,6 +198,7 @@ export function play(camera,rabbit,trees,onQuality) {
   function update(dt,time) {
     input.set(down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),down('KeyS','ArrowDown')-down('KeyW','ArrowUp'))
     input.add(stick).clampLength(0,1)
+    if(controls.rooted)input.set(0,0)
     const running=down('ShiftLeft','ShiftRight')||stick.length()>.88
     input.multiplyScalar(running?9:4.1)
     const c=Math.cos(yaw),s=Math.sin(yaw)

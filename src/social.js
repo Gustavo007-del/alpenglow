@@ -4,12 +4,14 @@ import {createMap} from './map.js'
 import {createVisitors} from './visitors.js'
 import {connect} from './connection.js'
 import {createChat} from './chat.js'
+import {createVines} from './vines.js'
 
 export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
   const players = new Map()
   const visitors = createVisitors(scene,camera,rabbit)
   const send = packet => network.send(packet)
   const chat = createChat({stop:controls.stop,send})
+  const vines = createVines(scene,controls,players,send)
   const solo = {id:'solo',name:'Rabbit',self:true,color:'#ffdfa2'}
   let me, lastMove, sentAt = 0, resetting = false
   const map = createMap({
@@ -27,6 +29,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
     if (document.querySelector('dialog[open]') || e.target.matches?.('input,textarea,select')) return
     if (e.code === 'Enter' && e.target.tagName === 'BUTTON') return
     if (e.code === 'KeyM') map.open()
+    else if (e.code === 'KeyV' && me) vines.cast()
     else if (e.code === 'Enter' || e.code === 'KeyT') chat.open()
     else return
     e.preventDefault()
@@ -41,6 +44,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
     if (me) chat.event('Connection lost. Playing solo while we reconnect.')
     me = lastMove = undefined
     resetting = false
+    vines.clear()
     players.clear()
     visitors.clear()
     refresh(state)
@@ -62,6 +66,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
     }
     Object.assign(me,packet.self)
     for (const other of packet.players) add(other)
+    vines.welcome(me,packet.now)
     lastMove = undefined
     if (resetting) resetting = send({type:'reset'})
     refresh()
@@ -76,8 +81,13 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
         controls.place(me)
         add(me)
         for (const other of packet.players) add(other)
+        vines.welcome(me,packet.now)
         if (packet.resumed) chat.event('Welcome back, '+me.name+'.')
         return refresh()
+      case 'vine':
+        if(packet.id===me?.id){resetting=false;lastMove=undefined}
+        return vines.receive(packet)
+      case 'vine-error':return vines.tell(packet.message)
       case 'join':
         if (players.has(packet.player.id)) return
         add(packet.player)
@@ -86,6 +96,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
       case 'leave':
         if (!player) return
         players.delete(player.id)
+        vines.remove(player.id)
         visitors.remove(player.id)
         chat.event(player.name+' left the meadow.')
         return refresh()
@@ -119,7 +130,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
   const network = connect({receive,status})
   function move(stop=false) {
     const now = performance.now()
-    if (!me || resetting || (!stop && now-sentAt < 65)) return
+    if (!me || controls.rooted || resetting || (!stop && now-sentAt < 65)) return
     const pose = controls.pose()
     if (pose.speed < .01) pose.speed = 0
     if (stop) pose.speed = pose.air = 0
@@ -136,6 +147,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
     lastMove = undefined
   }
   function update(dt,time) {
+    vines.update()
     move()
     visitors.update(dt,time,chat.speaking)
   }
