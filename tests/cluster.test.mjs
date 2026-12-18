@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import test from 'node:test'
@@ -13,6 +13,8 @@ const options = { skip: !databaseUrl && 'Set MEADOW_TEST_DATABASE_URL to test Po
 
 async function cluster(t) {
   const room = 'test' + randomBytes(10).toString('hex')
+  const users=new Map()
+  const authenticate=req=>async()=>({profile:{id:req.headers.cookie,name:req.headers.cookie,username:req.headers.cookie},expires:Date.now()+120000})
   const sockets = [], nodes = [], frames = [], secrets = new Set([databaseUrl])
   t.after(async () => {
     for (const socket of sockets) socket.terminate()
@@ -31,13 +33,14 @@ async function cluster(t) {
 
   async function endpoint(path) {
     const server = createServer()
-    const meadow = await attachMeadow(server, { databaseUrl, room })
+    const meadow = await attachMeadow(server, { databaseUrl, room,authenticate })
     nodes.push({ meadow, server })
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     const host = '127.0.0.1:' + server.address().port
     return async function visit(hello = {}) {
-      const socket = new WebSocket('ws://' + host + path, { origin: 'http://' + host })
+      const user=users.get(hello.token)||randomUUID()
+      const socket = new WebSocket('ws://' + host + path, { origin: 'http://' + host, headers:{cookie:user} })
       sockets.push(socket)
       const messages = []
       socket.on('message', raw => {
@@ -61,6 +64,7 @@ async function cluster(t) {
       const send = packet => socket.send(JSON.stringify(packet))
       send({ type: 'hello', ...hello })
       const welcome = await next('welcome')
+      users.set(welcome.token,user)
       assert.ok(typeof welcome.token === 'string' && welcome.token.length > 0)
       secrets.add(welcome.token)
       if (!hello.token) assert.equal(secrets.size, sockets.length + 1, 'Each visitor needs a private token')
@@ -109,6 +113,30 @@ test('PostgreSQL shares spawns, movement, chat, departures and reconnects across
   await observer.next('join', m => m.player.id === a.self.id)
   back.send({ type: 'leave' })
   await observer.next('leave', m => m.id === a.self.id)
+})
+
+test('PostgreSQL isolates private chat and audio across workers', options, async t => {
+  const [west,east]=await cluster(t)
+  const a=await west(), b=await east(), observer=await east()
+  await a.next('join',m=>m.player.id===observer.self.id)
+  const members=[a.self.id,b.self.id].sort()
+  a.send({type:'chat',members,text:'Just us'})
+  assert.deepEqual((await b.next('chat')).members,members)
+  for(const client of [a,b]){
+    client.send({type:'voice',enabled:true,members})
+    for(const peer of [a,b]){
+      const event=await peer.next('voice',m=>m.id===client.self.id)
+      assert.deepEqual(event.members,members)
+    }
+  }
+  observer.send({type:'voice',enabled:true})
+  await observer.next('voice',m=>m.id===observer.self.id)
+  const data={description:{type:'offer',sdp:'v=0\r\n'}}
+  for(const to of [observer.self.id,b.self.id])a.send({type:'signal',to,data})
+  assert.equal((await b.next('signal')).from,a.self.id)
+  a.send({type:'chat',text:'Everyone'})
+  assert.equal((await observer.next('chat')).text,'Everyone')
+  assert.ok(!observer.messages.some(m=>m.members||m.type==='signal'))
 })
 
 test('PostgreSQL routes private voice signals and rotates a live socket without a false departure', options, async t => {

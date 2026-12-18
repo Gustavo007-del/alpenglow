@@ -5,7 +5,7 @@ import {createVisitors} from './visitors.js'
 import {connect} from './connection.js'
 import {createChat} from './chat.js'
 
-export function createSocial({controls,scene,camera,rabbit,trees}) {
+export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
   const players = new Map()
   const visitors = createVisitors(scene,camera,rabbit)
   const send = packet => network.send(packet)
@@ -36,6 +36,8 @@ export function createSocial({controls,scene,camera,rabbit,trees}) {
     chat.refresh(me,[...players.values()],state)
   }
   function status(state) {
+    if(state==='expired'||state==='occupied') gate.lock(state)
+    else gate.waiting(state)
     if (me) chat.event('Connection lost. Playing solo while we reconnect.')
     me = lastMove = undefined
     resetting = false
@@ -68,6 +70,7 @@ export function createSocial({controls,scene,camera,rabbit,trees}) {
     const player = players.get(packet.id)
     switch (packet.type) {
       case 'welcome':
+        gate.enter(packet.self)
         if (packet.rotated && me?.id === packet.self.id) return renew(packet)
         me = {...packet.self,self:true}
         controls.place(me)
@@ -99,12 +102,13 @@ export function createSocial({controls,scene,camera,rabbit,trees}) {
         return
       case 'chat':
         if (!player) return
-        chat.message(player,packet.text,packet.at)
-        visitors.say(player,packet.text)
+        chat.message(player,packet.text,packet.at,packet.members)
+        if(!packet.members) visitors.say(player,packet.text)
         return
       case 'voice':
         if (!player) return
-        player.voice = packet.enabled
+        player.voice = packet.enabled && (packet.members || true)
+        if(packet.members && !player.self)chat.call(player,packet.members,packet.enabled)
         return refresh()
       case 'signal': return chat.voice.signal(packet.from,packet.data)
       case 'error':

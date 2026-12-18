@@ -87,24 +87,67 @@
 #chat {
   --gold:#ffe2a8;
   --line:#fff6dc30;
-  --muted:#d6e0d6b8;
+  --muted:#f3f7f0d9;
   inset:auto var(--pad) var(--pad) auto;
   margin:0;
-  width:min(366px,100vw - 24px);
-  height:min(520px,100dvh - 2 * var(--pad));
+  width:min(382px,100vw - 24px);
+  height:min(548px,100dvh - 2 * var(--pad));
   max-height:none;
-  padding:21px;
-  background:linear-gradient(124deg,#2c3d35ef,#192924ed 70%);
+  padding:17px;
+  background:linear-gradient(175deg,#10251fba,#10251f78 43%,#10251f96 73%,#0e231fd1);
+  backdrop-filter:none;
+  text-shadow:0 1px 4px #091b16cc;
+  border:1px solid #fffae647;
+  border-radius:21px;
+  box-shadow:0 8px 34px #0d1c182b;
+  isolation:isolate;
   overflow:hidden;
   touch-action:auto;
 }
 #chat[open] {display:flex;flex-direction:column}
-#chat::backdrop {background:#12201814;backdrop-filter:none}
+#chat::backdrop {background:transparent;backdrop-filter:none}
 #chat .heading {margin:0 0 8px}
-#chat-status {justify-content:space-between;font-size:13px;margin-bottom:16px}
+#chat-status {justify-content:space-between;font-size:12px;margin-bottom:11px}
 #online {color:var(--muted)}
+#chat .heading{gap:8px}
+#chat h2{font-size:25px;flex:1;white-space:nowrap}
+#chat button{text-shadow:inherit}
+#new-chat,#threads button,.pick-actions button{font-size:12px}
+#new-chat{display:flex;align-items:center;gap:5px;background:#14282052;border-radius:22px;border:1px solid var(--line);padding:8px 11px}
+#new-chat svg{width:15px}
+#chat .circle{backdrop-filter:none}
+#identity,#voice-status{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#identity{display:block}
+#identity::before{margin-right:8px}
+#online{flex:none}
+#new-chat:hover,#new-chat[aria-expanded=true],#threads button:hover,.pick-actions button:hover{background:#ffffff23}
+#threads{display:flex;overflow-x:auto;gap:5px;padding:2px 0 8px;flex:none;scrollbar-width:thin;scrollbar-color:#fff5 transparent}
+#threads button{display:flex;align-items:center;gap:6px;flex:none;background:#11231ebe;border-radius:16px;padding:6px 10px}
+#threads button span{max-width:128px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#threads button[aria-pressed=true],#chat #jump-latest,#chat #start-chat{background:#ffe2a8;color:#203429;text-shadow:none}
+#threads button{transition:none}
+#threads sup{font:600 11px/17px "Segoe UI",sans-serif;min-width:17px;border-radius:20px;background:#f9d38b;color:#1b3027;text-shadow:none}
+#chat.private-chat #identity{color:var(--gold)}
+#chat.picking :is(#feed,#threads,#compose,#chat-status){display:none}
+#choose-players{min-height:0;display:flex;flex:1;flex-direction:column}
+.pick-title,.pick-actions,#player-options label{display:flex;align-items:center;gap:10px}
+.pick-title{justify-content:space-between;border-top:1px solid var(--line);padding:13px 0;font-size:13px}
+#picked{color:var(--gold)}
+#player-options{overflow:auto;flex:1;min-height:0;scrollbar-width:thin}
+#player-options label{cursor:pointer;padding:9px 6px;border-radius:10px;font-size:13px}
+#player-options label:hover,#player-options label:has(:checked){background:#ffffff1f}
+#player-options :is(span,small){overflow-wrap:anywhere}
+#player-options small{color:var(--muted);font-size:11px}
+#player-options input{flex:none;margin-left:auto}
+.pick-actions{justify-content:flex-end;padding:10px 0;border-bottom:1px solid var(--line)}
+.pick-actions button{border-radius:23px;padding:10px 16px;font-size:13px}
+#feed{position:relative;flex:1;min-height:0;display:flex}
+#jump-latest{position:absolute;bottom:7px;left:50%;translate:-50% 0;box-shadow:0 3px 10px #15241c4a;border-radius:30px;padding:8px 14px;white-space:nowrap;font-size:12px;font-weight:600}
 #conversation {
   flex:1;
+  min-width:0;
+  touch-action:pan-y;
+  overflow-anchor:none;
   min-height:0;
   border-block:1px solid var(--line);
   overflow:auto;
@@ -126,27 +169,35 @@
 #greeting strong {font:22px Georgia,serif;letter-spacing:-.4px}
 #greeting span {width:min(240px,100%);font-size:13px;color:var(--muted);line-height:1.5}
 #history {padding-inline:1px 6px}
-#history small {display:block;font-size:12px;color:var(--muted);margin:13px 0}
-.chat-line {margin:15px 0}
-.chat-line b {font-weight:600;font-size:13px}
-.chat-line time {color:var(--muted);font-size:11px;margin-left:9px}
-.chat-line p {overflow-wrap:anywhere;line-height:1.45;margin:3px 0 0;unicode-bidi:plaintext}
+#history small {display:block;font-size:11px;color:var(--gold);padding:7px 0;text-align:center}
+.chat-line{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;padding:6px 0;font:13px/1.42 "Segoe UI",sans-serif;overflow-wrap:anywhere}
+.chat-avatar{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;flex:none;box-shadow:0 1px 4px #061b1736}
+.chat-avatar svg{width:18px;fill:#253a30;stroke:#253a30;stroke-linecap:round}
+.chat-avatar path+path{stroke:white;stroke-width:1.7}
+.chat-line b{font-weight:650;font-size:12px;margin-right:6px}
+.chat-line time{font-size:10px;color:var(--muted);padding-top:3px;white-space:nowrap}
+.chat-line p{display:inline;white-space:pre-wrap;unicode-bidi:isolate;margin:0}
+@media(prefers-reduced-motion:no-preference){
+  .arrive{animation:chat-in .17s ease-out}
+  @keyframes chat-in{from{opacity:0;transform:translateY(4px)}}
+}
+#chat.picking #voice-bar:not(.live){display:none}
 #chat-notice {color:var(--gold);font-size:12px;margin-top:10px}
-#voice-bar {padding:13px 0;font-size:13px;gap:6px}
+#voice-bar {padding:9px 0;font-size:12px;gap:6px}
 #voice-bar svg {width:19px;margin-right:3px;color:var(--gold)}
 #voice-bar.speaking svg {filter:drop-shadow(0 0 4px #6aff96)}
-#voice-status {flex:1}
+#voice-status {flex:1;min-width:0;overflow-wrap:anywhere}
 #voice-bar button,#listeners button {border-radius:20px;padding:8px 12px;background:#ffffff13;box-shadow:inset 0 0 0 1px #ffffff30}
 #voice-bar button:hover,#listeners button:hover {background:#ffffff25}
 #listeners {padding:0 0 12px;flex-wrap:wrap;gap:5px;max-height:76px;overflow-y:auto}
 #listeners button {font-size:12px;padding:6px 9px}
 #listeners button:before {margin-right:7px}
 #listeners button[aria-pressed=true] {text-decoration:line-through;opacity:.64}
-#compose {border-radius:24px;background:#0a151370;box-shadow:inset 0 0 0 1px var(--line);padding:5px 5px 5px 16px}
+#compose {border-radius:24px;background:#0a151394;box-shadow:inset 0 0 0 1px var(--line);padding:5px 5px 5px 16px}
 #compose:focus-within {box-shadow:inset 0 0 0 1px #ffe2a886}
-#message {flex:1;min-width:0;outline:0;background:none;border:0;cursor:text;user-select:text;padding:4px 0}
+#message {font:14px/20px "Segoe UI",sans-serif;color:inherit;resize:none;max-height:86px;scrollbar-width:thin;flex:1;min-width:0;outline:0;background:none;border:0;cursor:text;user-select:text;padding:4px 0}
 #message::placeholder {color:var(--muted)}
-#send-message {display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--gold);color:#1b3028}
+#send-message {flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--gold);color:#1b3028}
 #chat button:disabled {opacity:.55;cursor:default}
 @media (min-width:721px) and (max-width:1050px) {
   #instructions {left:43%;gap:14px;font-size:13px}
@@ -167,7 +218,11 @@
 }
 @media(max-height:480px) {
   #chat {padding:12px 16px;height:calc(100dvh - 20px);bottom:10px;overflow:auto}
-  #chat h2 {font-size:24px}
+  #chat h2 {font-size:21px}
+  #chat-status{display:none}
+  #chat .heading{padding-bottom:4px}
+  #threads{padding:2px 0 4px}
+  #choose-players{min-height:160px}
   #chat .heading {margin:0}
   #chat-status {margin-bottom:7px}
   #voice-bar {padding:6px 0}

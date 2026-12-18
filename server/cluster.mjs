@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { Client } from 'pg'
 import { spawn } from './terrain.mjs'
+import {voiceEvent} from './voice.mjs'
 
 const hash = value => createHash('sha256').update(value).digest('hex')
 const key = () => randomBytes(24).toString('base64url')
@@ -108,24 +109,25 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
       WHERE room=$1 AND NOT connected AND touched < now() - interval '90 seconds'`,[room])
   }
 
-  function join(token, rotate, create, capacity) {
+  function join(token, rotate, create, capacity, identity) {
     return locked(async client => {
       await expire(client)
       const {rows} = await client.query(`SELECT player,ticket,connected FROM alpenglow_presence
         WHERE room=$1 ORDER BY connected DESC,touched DESC LIMIT 512`,[room])
       const digest = typeof token === 'string' && token.length === 32 ? hash(token) : null
-      const saved = rows.find(row => row.ticket === digest)
+      const saved = rows.find(row => row.player.id === identity.id)
+      if(saved?.connected && saved.ticket!==digest) return {occupied:true}
       const rotated = !!(rotate && saved?.connected)
       if (rotate && !rotated) return {rejected:true}
       const online = new Map(rows.filter(r=>r.connected && r !== saved).map(r=>[r.player.id,r]))
       if (online.size >= capacity) return {full:true}
-      const player = saved ? saved.player : create(online,rows)
+      const player = saved ? saved.player : create(online,identity)
       if (saved && !rotated) Object.assign(player,spawn(online,player),{speed:0,air:0,voice:false})
-      if (!saved) token = key()
+      if (!saved || saved.ticket!==digest) token = key()
       const owner = key()
       await client.query(`INSERT INTO alpenglow_presence(room,id,ticket,owner,player,connected,touched)
         VALUES ($1,$2,$3,$4,$5,true,now()) ON CONFLICT (room,id) DO UPDATE SET
-        owner=excluded.owner, player=excluded.player, connected=true, touched=now()`,
+        ticket=excluded.ticket, owner=excluded.owner, player=excluded.player, connected=true, touched=now()`,
         [room,player.id,hash(token),owner,player])
       const claim = {type:'claim',player,rotated,replacing:!!saved?.connected,owner}
       await notify(client,claim)
@@ -142,14 +144,14 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
     })
   }
 
-  function voice({player,owner},enabled) {
+  function voice({player,owner},enabled,scope) {
     return locked(async client => {
-      const {rowCount} = await client.query(`UPDATE alpenglow_presence SET player=jsonb_set(player,'{voice}',to_jsonb($4::boolean))
+      const {rowCount} = await client.query(`UPDATE alpenglow_presence SET player=jsonb_set(player,'{voice}',$4::jsonb)
         WHERE room=$1 AND id=$2 AND owner=$3 AND connected AND
-        (NOT $4 OR (SELECT count(*) FROM alpenglow_presence
-          WHERE room=$1 AND ${active} AND (player->>'voice')::boolean AND id<>$2)<8)`,
-        [room,player.id,owner,enabled])
-      if (rowCount) await notify(client,{type:'voice',id:player.id,enabled})
+        ($4::jsonb='false'::jsonb OR (SELECT count(*) FROM alpenglow_presence
+          WHERE room=$1 AND ${active} AND player->'voice'=$4::jsonb AND id<>$2)<8)`,
+        [room,player.id,owner,JSON.stringify(enabled && scope)])
+      if (rowCount) await notify(client,voiceEvent(player.id,enabled,scope))
       return !!rowCount
     })
   }

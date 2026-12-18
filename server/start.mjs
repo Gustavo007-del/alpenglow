@@ -4,6 +4,7 @@ import { extname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { networkInterfaces } from 'node:os'
 import { attachMeadow } from './meadow.mjs'
+import { accounts } from './accounts.mjs'
 
 const host = process.env.HOST || '0.0.0.0'
 const port = Number(process.env.PORT || 4173)
@@ -34,7 +35,9 @@ if (!files.has('/index.html')) {
   process.exit(1)
 }
 
+const auth=accounts()
 const server = createServer((req, res) => {
+  if(req.url==='/api/account') return auth.handle(req,res)
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return res.writeHead(405, { Allow: 'GET, HEAD' }).end()
   }
@@ -56,7 +59,7 @@ const server = createServer((req, res) => {
   stream.pipe(res)
 })
 
-const meadow = attachMeadow(server)
+const meadow = attachMeadow(server,auth)
 server.on('upgrade', (req, socket) => {
   if (req.url !== '/meadow') socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n')
 })
@@ -64,7 +67,7 @@ server.listen(port, host, () => {
   const { address, port } = server.address()
   const all = address === '0.0.0.0' || address === '::'
   const url = ip => 'http://' + (ip.includes(':') ? '[' + ip + ']' : ip) + ':' + port + '/'
-  console.log('Alpenglow  ' + url(all ? 'localhost' : address))
+  console.log('Rabitcon  ' + url(all ? 'localhost' : address))
   if (all) {
     for (const net of Object.values(networkInterfaces()).flat()) {
       if (!net.internal && net.family === 'IPv4') console.log('Join on LAN  ' + url(net.address))

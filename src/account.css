@@ -1,0 +1,48 @@
+#welcome {
+  width:min(386px,92vw);
+  margin:auto max(6vw,24px) auto auto;
+  padding:0;
+  color:#fffbef;
+  background:linear-gradient(145deg,#2b4037e8,#162722ee);
+  border:1px solid #fff5d64d;
+  backdrop-filter:blur(24px);
+  max-height:94dvh;
+  scrollbar-width:thin;
+  overscroll-behavior:contain;
+}
+#welcome::backdrop{background:linear-gradient(90deg,#0a1d1705,#14282035);backdrop-filter:none}
+#account-form {padding:clamp(20px,3.5vh,32px) 28px;text-align:center}
+.welcome-mark {display:flex;justify-content:center;align-items:center;gap:9px;font:21px Georgia,serif;letter-spacing:-.5px;color:#ffe4ac}
+.welcome-mark img{width:34px}
+#welcome h1 {font:normal 32px/1.12 Georgia,serif;letter-spacing:-.9px;overflow-wrap:anywhere;margin:12px 0 5px}
+#account-fields {display:grid;gap:clamp(9px,1.8vh,15px);text-align:left;margin-top:22px}
+#account-fields label{font-size:13px;font-weight:500}
+#account-fields small{color:#d4dfd5bc;font-weight:400;float:right;font-size:12px}
+#account-fields input {
+  display:block;width:100%;margin-top:6px;
+  background:#0d1e193d;border:1px solid #fff5dc40;border-radius:11px;
+  padding:0 13px;height:43px;cursor:text;user-select:text;font-size:15px;
+}
+#account-fields input::placeholder{color:#eef5e694}
+#account-fields input:focus {border-color:#ffe0a1;outline:0;background:#10211ccc}
+#account-error{font-size:13px;line-height:1.45;color:#ffcea7;margin:13px 0 0}
+#enter{width:100%;padding:14px 0;background:#ffe2a8;color:#20352e;font-weight:600;border-radius:24px;margin-top:21px}
+#enter:enabled:hover{background:#ffedc8}
+#enter:disabled{opacity:.75;cursor:wait}
+.account-switch,#gate-logout {margin-top:16px;font-size:13px;color:#edf6eac9}
+#account-mode,#logout,#gate-logout {color:#ffe3aa;font-weight:600;padding:3px 2px}
+#account-name{overflow-wrap:anywhere}
+#account-row{border-top:1px solid #fff3;padding-top:10px;margin-top:15px}
+.rabbit-tag span{max-width:min(200px,55vw);overflow-wrap:anywhere}
+@media(max-width:760px){
+  #welcome{margin:auto auto max(16px,env(safe-area-inset-bottom))}
+  #account-form{padding:22px}
+  #account-fields input{font-size:16px}
+  #welcome h1{font-size:29px}
+}
+@media(max-height:620px){
+  #account-form{padding-block:16px}
+  #account-fields{margin-top:12px;gap:8px}
+  #account-fields input{height:38px;margin-top:4px}
+  #enter,.account-switch{margin-top:12px}
+}

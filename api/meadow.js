@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
 import { attachMeadow } from '../server/meadow.mjs'
+import { accounts } from '../server/accounts.mjs'
 
 // Vercel owns the listener and passes the HTTP upgrade to this Node server.
 const server = createServer((req, res) => {
@@ -8,6 +9,7 @@ const server = createServer((req, res) => {
 })
 const databaseUrl = process.env.DATABASE_URL_UNPOOLED || process.env.POSTGRES_URL_NON_POOLING
 if (!databaseUrl) throw new Error('The meadow needs a direct PostgreSQL connection.')
-attachMeadow(server, {databaseUrl, room:process.env.VERCEL_ENV === 'production' ? 'production' : 'preview'})
+const {authenticate}=accounts({url:process.env.DATABASE_URL || databaseUrl})
+attachMeadow(server, {databaseUrl,authenticate, room:process.env.VERCEL_ENV === 'production' ? 'production' : 'preview'})
 
 export default server

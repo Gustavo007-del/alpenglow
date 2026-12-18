@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#263833"/>
-    <title>Alpenglow · Alpine Meadow</title>
+    <title>Rabitcon · Alpine Meadow</title>
     <link rel="icon" href="/mark.svg">
     <link rel="stylesheet" href="/src/style.css">
   </head>
@@ -15,7 +15,7 @@
       <div id="hud">
         <div id="nameplates" aria-hidden="true"></div>
         <header>
-          <div class="brand"><img src="/mark.svg" alt="">Alpenglow</div>
+          <div class="brand"><img src="/mark.svg" alt="">Rabitcon</div>
           <div class="tools">
             <button class="circle" id="audio" aria-label="Enable nature sounds" title="Enable nature sounds" aria-pressed="false">
               <svg viewBox="0 0 24 24"><path d="M11 4.8 5.8 9H3v6h2.8L11 19.2Z"/><path class="off" d="m16 10 5 5m0-5-5 5"/><path class="on" d="M15 9q3.2 3 0 6m3.2-9q6.4 6 0 12"/></svg>
@@ -61,7 +61,7 @@
         <span></span>
       </button>
       <div id="loader" role="status">
-        <img src="/mark.svg" alt=""><div>Alpenglow</div>
+        <img src="/mark.svg" alt=""><div>Rabitcon</div>
         <progress id="progress" value="0" max="100"></progress>
         <small id="status">Preparing the meadow</small>
         <button id="retry" hidden>Reload</button>
@@ -87,21 +87,32 @@
             <dt>Return to start</dt><dd>R</dd>
           </dl>
           <p class="mobile">Use the left stick to move. Push it all the way to sprint. Drag the landscape to look around and tap the arrow to jump.</p>
+          <div class="row" id="account-row" hidden><span id="account-name"></span><button type="button" id="logout">Log out</button></div>
           <div class="actions"><button id="reset">Return to start</button><button id="resume">Resume</button></div>
         </form>
       </dialog>
       <dialog id="chat" aria-labelledby="chat-title">
         <div class="heading">
-          <h2 id="chat-title">Meadow chat</h2>
+          <h2 id="chat-title">Live chat</h2>
+          <button id="new-chat" title="Choose players for private chat" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>Private</button>
           <button class="circle" id="chat-close" aria-label="Close chat"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
         </div>
         <div id="chat-status"><span id="identity"></span><span id="online"></span></div>
-        <div id="conversation">
+        <div id="threads" aria-label="Conversations"></div>
+        <section id="choose-players" hidden>
+          <div class="pick-title">Private conversation <small id="picked"></small></div>
+          <div id="player-options"></div>
+          <div class="pick-actions"><button id="cancel-pick">Cancel</button><button id="start-chat">Open chat</button></div>
+        </section>
+        <div id="feed">
+        <div id="conversation" tabindex="0">
           <div id="greeting">
             <img src="/mark.svg" alt="">
             <strong id="greeting-title"></strong><span id="greeting-text"></span>
           </div>
           <div id="history" role="log" aria-label="Meadow messages" aria-live="polite"></div>
+        </div>
+        <button id="jump-latest" hidden>↓ New messages</button>
         </div>
         <div id="chat-notice" role="status" hidden></div>
         <div id="voice-bar">
@@ -112,11 +123,27 @@
         </div>
         <div id="listeners" hidden></div>
         <form id="compose">
-          <input id="message" autofocus maxlength="180" aria-label="Message everyone" placeholder="Message everyone…" autocomplete="off" enterkeyhint="send">
+          <textarea id="message" autofocus rows="1" maxlength="180" aria-label="Message everyone" placeholder="Message everyone…" autocomplete="off" enterkeyhint="send"></textarea>
           <button id="send-message" aria-label="Send message" disabled><svg viewBox="0 0 24 24"><path d="m4 12 16-8-6 16-3-6Zm7 2 9-10"/></svg></button>
         </form>
       </dialog>
     </main>
+    <dialog id="welcome" aria-labelledby="welcome-title">
+      <form id="account-form">
+        <div class="welcome-mark"><img src="/mark.svg" alt="">Rabitcon</div>
+        <h1 id="welcome-title">Join the meadow</h1>
+        <div id="account-fields">
+          <label>Display name<input name="name" maxlength="32" autocomplete="nickname" required placeholder="Your name in the meadow"></label>
+          <label>Username<input name="username" maxlength="24" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="Choose a unique username"></label>
+          <label>Email <small>Optional</small><input name="email" type="email" maxlength="254" autocomplete="email" placeholder="you@example.com"></label>
+          <label>Password<input name="password" type="password" autocomplete="new-password" required placeholder="Create a password"></label>
+        </div>
+        <p role="alert" id="account-error" hidden></p>
+        <button id="enter" type="submit">Enter Rabitcon</button>
+        <button id="gate-logout" type="button" hidden>Log out</button>
+        <div class="account-switch"><span>Already have a rabbit?</span> <button type="button" id="account-mode">Log in</button></div>
+      </form>
+    </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

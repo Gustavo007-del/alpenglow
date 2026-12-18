@@ -6,6 +6,7 @@ Alpenglow-preview.jpg
 Alpenglow.html
 tests/
 .env*
+.rabitcon.sqlite*
 scripts/cabin-assets/
 scripts/*.py
 AGENTS.md

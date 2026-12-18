@@ -20,12 +20,18 @@ function signalingData(data) {
   return { candidate: { candidate, sdpMid, sdpMLineIndex, usernameFragment } }
 }
 
-export function setVoice(peer, enabled, online, broadcast, reply) {
+export const sameCall=(a,b)=>!!a && !!b && (a===b || (Array.isArray(a) && Array.isArray(b) && a.join(',')===b.join(',')))
+
+export function voiceEvent(id,enabled,scope) {
+  return {type:'voice',id,enabled,...(Array.isArray(scope)?{members:scope}:{})}
+}
+
+export function setVoice(peer, enabled, online, broadcast, reply,scope) {
   const { id } = peer.player
-  const state = { type: 'voice', id, enabled }
-  if (peer.player.voice === enabled) return reply(state)
+  const state = voiceEvent(id,enabled,scope)
+  if (!!peer.player.voice === enabled) return reply(state)
   if (enabled) {
-    const full = [...online.values()].filter(p => p.player.voice).length >= maxSpeakers
+    const full = [...online.values()].filter(p => sameCall(p.player.voice,scope)).length >= maxSpeakers
     if (full || !peer.allowVoice()) {
       reply({ type: 'voice', id, enabled: false })
       return reply({
@@ -34,17 +40,19 @@ export function setVoice(peer, enabled, online, broadcast, reply) {
       })
     }
   }
-  peer.player.voice = enabled
+  peer.player.voice = enabled && scope
   broadcast(state)
 }
 
 export function signal(peer, message, online, send, relay) {
   if (!peer.player.voice || !peer.allowSignal()) return
   const target = online.get(message.to)
-  if (target === peer || typeof message.to !== 'string' || message.to.length > 32) return
+  if (target === peer || typeof message.to !== 'string' || message.to.length > 36) return
   const data = signalingData(message.data)
   if (!data) return
   const event = { type: 'signal', from: peer.player.id, data }
-  if (target?.player.voice) send(target.socket,event)
-  else if (!target) relay?.({...event,to:message.to})
+  const scope=peer.player.voice
+  if(Array.isArray(scope) && !scope.includes(message.to)) return
+  if (sameCall(target?.player.voice,scope)) send(target.socket,event)
+  else if (!target) relay?.({...event,to:message.to,scope})
 }

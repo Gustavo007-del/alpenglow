@@ -1,4 +1,6 @@
-# Alpenglow project preference
+# Rabitcon project preference
+
+Keep the live world visible behind signup. Hosted players must sign in before joining the shared room. Preserve the stable account ID across login, reconnect and socket renewal. Keep the offline file available for solo play.
 
 The owner wants incremental improvements that preserve the original graphics, golden-hour lighting, scenery and atmosphere. Use the [original in-browser view](Alpenglow-preview.jpg) and the web scene in commit `48e6a11` as the visual baseline.
 

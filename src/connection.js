@@ -114,7 +114,14 @@ export function connect({receive, status}) {
       }
       if (joined || packet.type === 'error') receive(packet)
     }
-    ws.onclose = e => { if (socket === ws) drop(e.code === 1013 ? 'full' : 'reconnecting') }
+    ws.onclose = e => {
+      if(socket !== ws)return
+      if([4401,4409,4001].includes(e.code)){
+        suspended=true
+        return drop(e.code===4401?'expired':'occupied')
+      }
+      drop(e.code === 1013 ? 'full' : 'reconnecting')
+    }
   }
 
   if (hosted) {

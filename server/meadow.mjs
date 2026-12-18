@@ -1,32 +1,20 @@
 import { randomBytes, randomInt } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
 import { walkable, spawn, prepareTerrain } from './terrain.mjs'
-import { setVoice, signal } from './voice.mjs'
+import { setVoice, signal, sameCall, voiceEvent } from './voice.mjs'
 import { sharedRoom } from './cluster.mjs'
 
-const names = ('Sorrel Moss Pip Fern Alder Clover Robin Daisy Finch Hazel Sprig Briar Acorn ' +
-  'Birch Ash Poppy Brook Pebble Sage Lark Willow Fawn Maple Juniper Rye Ivy Thistle Sunny ' +
-  'Elm Honey Wren Lupin Spruce Basil Dawn Tawny Bramble Flint Rowan Laurel Violet Saffron ' +
-  'Cedar Breeze Dusk Holly Jasper Lake Meadow Moon Mist Otter Olive Plum Pine Rose Rue Rusty ' +
-  'Snow Star Thyme Sky Chestnut Bluebell').split(' ')
 const colors = ['#f9d187', '#b1dece', '#f9bba5', '#adcfef', '#eee2a2', '#d8b8df', '#cee19f', '#efb8c8']
-const maxPlayers = names.length
+const maxPlayers = 64
 const sessionLifetime = 90000
 const startPose = { yaw: -1.18, speed: 0, air: 0 }
 
-function makePlayer(online, sessions) {
-  const taken = new Set([...sessions.values()].map(peer => peer.player.name))
+function makePlayer(online, {id,name,username}) {
   const inUse = new Set([...online.values()].map(peer => peer.player.color))
   const unused = colors.filter(color => !inUse.has(color))
   const palette = unused.length ? unused : colors
   const color = palette[randomInt(palette.length)]
-  const start = randomInt(names.length)
-  let index = start, name
-  do {
-    const suffix = Math.floor((index - start) / names.length)
-    name = names[index++ % names.length] + (suffix ? ' ' + (suffix + 1) : '')
-  } while (taken.has(name))
-  return { id: randomBytes(9).toString('base64url'), name, color, ...spawn(online), ...startPose, voice: false }
+  return { id, name, username, color, ...spawn(online), ...startPose, voice: false }
 }
 
 function pose({ player: { id, x, z, yaw, speed, air } }) {
@@ -66,11 +54,11 @@ function sameOrigin({ headers }) {
 
 function cleanText(value) {
   if (typeof value !== 'string') return ''
-  const text = value.toWellFormed().replace(/[\p{Cc}\u2028-\u202e\u2066-\u2069]/gu, ' ').trim()
+  const text = value.toWellFormed().replace(/\r\n?/g,'\n').replace(/[\p{Cc}\u2028-\u202e\u2066-\u2069]/gu, c=>c==='\n'?c:' ').trim()
   return text.length <= 180 && /[^\s\p{Cf}]/u.test(text) ? text : ''
 }
 
-export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessionLifetime, databaseUrl, room='meadow' } = {}) {
+export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessionLifetime, databaseUrl, authenticate, room='meadow' } = {}) {
   prepareTerrain()
   const wss = new WebSocketServer({
     noServer: true, perMessageDeflate: false, maxPayload: 24 * 1024, maxFragments: 128, closeTimeout: 2000
@@ -100,9 +88,9 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
       return broadcast({type:'join',player})
     }
     if(event.type === 'signal') {
-      const {to,...packet}=event
+      const {to,scope,...packet}=event
       const target=online.get(to)
-      if(target?.player.voice) send(target.socket,packet)
+      if(sameCall(target?.player.voice,scope)) send(target.socket,packet)
       return
     }
     if(event.type === 'leave') remote.delete(event.id)
@@ -117,12 +105,28 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
     if (path !== '/meadow' && path !== '/api/meadow') return
     if (!sameOrigin(request)) return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
     if (wss.clients.size >= maxPlayers + 16) return socket.end('HTTP/1.1 503 Busy\r\nConnection: close\r\n\r\n')
-    wss.handleUpgrade(request, socket, head, ws => wss.emit('connection', ws))
+    wss.handleUpgrade(request, socket, head, ws => wss.emit('connection', ws, authenticate(request)))
   }
   httpServer.on('upgrade', upgrade)
 
   function broadcast(event, except) {
-    for (const peer of online.values()) if (peer !== except) send(peer.socket, event)
+    for (const peer of online.values()) {
+      if(peer===except || (event.members && !event.members.includes(peer.player.id))) continue
+      send(peer.socket,event)
+    }
+  }
+
+  // Private audiences are fixed sets of authenticated players. An invalid or
+  // offline recipient must never turn a private send into a public message.
+  function audience(members,id) {
+    if(members===undefined)return true
+    if(!Array.isArray(members)||members.length<2||members.length>8||
+       !members.includes(id)||new Set(members).size!==members.length||
+       members.some(key=>!online.has(key)&&!remote.has(key)))return null
+    return members.slice().sort()
+  }
+  function roster(players,id) {
+    return players.map(p=>Array.isArray(p.voice)&&!p.voice.includes(id)?{...p,voice:false}:p)
   }
 
   function remove(peer) {
@@ -155,7 +159,22 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
     }
   }
 
-  wss.on('connection', socket => {
+  wss.on('connection', (socket,session) => {
+    let identity,check,expires
+    async function authorize(){
+      const account=await session()
+      if(socket.readyState!==WebSocket.OPEN)return false
+      if(!account || (identity && identity.id!==account.profile.id)) {
+        socket.close(4401,'Sign in again')
+        return false
+      }
+      identity=account.profile
+      expires=account.expires
+      clearTimeout(check)
+      check=setTimeout(()=>authorize().catch(()=>socket.close(1012)),Math.max(1,Math.min(expires-Date.now(),30000)))
+      check.unref()
+      return true
+    }
     let peer, joining = false, renew
     const frames = bucket(240, 75), invalid = bucket(6, .5)
     const reply = event => send(socket, event)
@@ -166,6 +185,7 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
     function leave() {
       clearTimeout(helloTimeout)
       clearTimeout(renew)
+      clearTimeout(check)
       if (peer?.socket === socket) remove(peer)
     }
     socket.on('close', leave)
@@ -173,7 +193,11 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
 
     async function joinShared(token, rotate) {
       joining = true
-      const result = await shared.join(token,rotate,makePlayer,maxPlayers)
+      const result = await shared.join(token,rotate,makePlayer,maxPlayers,identity)
+      if(result.occupied) {
+        if(!online.size) shared.pause()
+        return socket.close(4409,"Already playing")
+      }
       clearTimeout(helloTimeout)
       if(result.full || result.rejected) {
         if(!online.size) shared.pause()
@@ -190,14 +214,20 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
       }
       online.set(player.id,peer)
       if(socket.readyState !== WebSocket.OPEN) return leave()
-      reply({type:'welcome',self:player,players,token:result.token,resumed,rotated})
+      reply({type:'welcome',self:player,players:roster(players,player.id),token:result.token,resumed,rotated})
       renew=setTimeout(()=>reply({type:'rotate'}),270000)
       renew.unref()
     }
 
     function hello(token) {
       clearTimeout(helloTimeout)
-      const saved = sessions.get(token)
+      const current=online.get(identity.id)
+      if(current && current.token!==token) return socket.close(4409,'Already playing')
+      const saved = [...sessions.values()].find(p=>p.player.id===identity.id)
+      if(saved && saved.token!==token) {
+        sessions.delete(saved.token)
+        saved.token=randomBytes(24).toString('base64url')
+      }
       const resumed = Boolean(saved && (saved.socket || saved.expires > Date.now()))
       if (saved?.socket) {
         // A reconnect can arrive before a dead connection has timed out.
@@ -208,7 +238,7 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
         error('The meadow is full. Try again shortly.')
         return socket.close(1013, 'Meadow full')
       }
-      const player = resumed ? saved.player : makePlayer(online, sessions)
+      const player = resumed ? saved.player : makePlayer(online, identity)
       if (resumed) Object.assign(player, spawn(online, player))
       const players = [...online.values()].map(p => p.player)
       peer = resumed ? saved : {
@@ -220,7 +250,7 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
       peer.lastMove = performance.now()
       sessions.set(peer.token, peer)
       online.set(player.id, peer)
-      reply({ type: 'welcome', self: player, players, token: peer.token, resumed })
+      reply({ type: 'welcome', self: player, players:roster(players,player.id), token: peer.token, resumed })
       broadcast({ type: 'join', player }, peer)
     }
 
@@ -238,10 +268,15 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
       if (!msg || typeof msg.type !== 'string') return malformed()
       if (!peer) {
         if(joining || msg.type !== 'hello') return malformed()
-        if(shared) return joinShared(msg.token,msg.rotate === true).catch(()=>socket.close(1012,'Please reconnect'))
-        return hello(msg.token)
+        joining=true
+        return authorize().then(ok=>{
+          if(!ok || socket.readyState!==WebSocket.OPEN) return
+          if(shared) return joinShared(msg.token,msg.rotate === true)
+          hello(msg.token)
+        }).catch(()=>socket.close(1012,'Please reconnect'))
       }
       if (peer.socket !== socket) return
+      if(Date.now()>=expires) return socket.close(4401,"Sign in again")
       const { player } = peer
       switch (msg.type) {
         case 'leave':
@@ -273,26 +308,36 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
           if (!text) return error('Use 1 to 180 characters for your message.')
           const { id, name, color } = player
           const event = { type: 'chat', id, name, color, text, at: Date.now() }
+          const scope=audience(msg.members,id)
+          if(!scope)return error('Someone is offline. Choose the recipients again.')
+          if(scope!==true)event.members=scope
           if(shared) shared.publish(event)
           return broadcast(event)
         }
-        case 'voice':
+        case 'voice': {
           if (typeof msg.enabled !== 'boolean') return malformed()
+          const enabled=msg.enabled
+          const previous=peer.requestedVoice ?? player.voice
+          const scope=enabled ? audience(msg.members,player.id) : previous || true
+          if(!scope)return error('Private voice needs everyone online to start.')
+          if(enabled && previous && !sameCall(previous,scope))return error('Leave your current voice call first.')
           if(shared) {
-            const enabled = msg.enabled
             if(enabled && !peer.allowVoice()) return error('Wait a moment before rejoining voice.')
-            shared.voice(peer,enabled).then(allowed=>{
+            peer.requestedVoice=enabled && scope
+            shared.voice(peer,enabled,scope).then(allowed=>{
               if(peer.socket !== socket) return
               if(!allowed) {
+                peer.requestedVoice=false
                 reply({type:'voice',id:player.id,enabled:false})
                 return error('Voice is full. Up to 8 rabbits can talk at once.')
               }
-              player.voice = enabled
-              broadcast({type:'voice',id:player.id,enabled})
+              player.voice = enabled && scope
+              broadcast(voiceEvent(player.id,enabled,scope))
             }).catch(()=>socket.close(1012))
             return
           }
-          return setVoice(peer, msg.enabled, online, broadcast, reply)
+          return setVoice(peer, enabled, online, broadcast, reply,scope)
+        }
         case 'signal': return signal(peer, msg, online, send, shared?.publish)
         default: return malformed()
       }

@@ -1,14 +1,20 @@
-# Alpenglow
+# Rabitcon
 
 A single-page Three.js meadow with a controllable rabbit, built for browsers with WebGL 2. All of the geometry, textures, and animation data needed at runtime are served locally. The reference screenshot is not used in the scene.
 
 ## Join the live meadow
 
-Open [Alpenglow](https://alpenglow-zeta.vercel.app/) from anywhere with an internet connection. Share that same URL with friends. Each new browser tab gets a rabbit, a name and a random patch of open grass at least 12 m from the other rabbits. Open **Map** or press **M** to locate anyone in the valley. To meet at the original ridge, press **R** or choose **Return to start** in Settings.
+Open [Rabitcon](https://alpenglow-zeta.vercel.app/). Register with a display name, unique username and password. Email is optional. Use **Log in** with your username and password to return to the same rabbit. You stay signed in for up to 30 days. **Settings → Log out** ends the session. Only one tab can play as that rabbit at a time.
+
+New rabbits spawn on open grass at least 12 m from others. Open **Map** or press **M** to locate anyone in the valley. To meet at the original ridge, press **R** or choose **Return to start** in Settings.
+
+Vercel uses Neon for profiles and sessions. Passwords use scrypt with individual salts. The browser receives an HttpOnly session cookie. The public player data includes the display name and username. Progression starts at level 1 with zero XP and an empty inventory. Email recovery and earning XP are not enabled. Local development and the Node preview use a separate SQLite file named `.rabitcon.sqlite`. Use Node.js 22.13 or newer.
 
 The shared meadow supports 64 visitors. New arrivals retry when the room is full. Closing a page removes its rabbit. The server checks unresponsive connections every seven seconds. If a worker disappears, its players expire after 22 seconds without a heartbeat, at the next cleanup. A tab that reconnects within 90 seconds can reclaim its rabbit and position. If somebody occupies that spot, the server looks for a free spot nearby.
 
-**Chat** sends messages of up to 180 characters to everyone currently connected. The browser keeps the latest 60 chat entries for that page. The server keeps no chat history. **Join voice** requests microphone permission and starts a group conversation with up to eight participants. Use the mic button to mute, select another speaker's name to silence them locally, or choose **Leave** in Chat to stop the microphone. Leaving the page or losing the connection ends the call. Joining again requires a click.
+**Chat** opens with Enter or the existing chat button. Enter sends up to 180 characters and Shift + Enter adds a line. Select **Private**, choose one to seven online players, then **Open chat**. Send a message or join voice to notify them. Only the selected group receives private messages and call invitations. Private messages never appear over rabbits. Everyone in the group must be online to start voice or send new messages. Each tab holds its latest 120 entries for this page only, with up to 32 conversations. The server keeps no chat history.
+
+**Join voice** requests microphone access in the selected conversation. Up to eight players can talk at once. Use the mic button to mute, select a speaker to silence them locally, or choose **Leave**. Closing the overlay keeps voice active. Switching conversations, leaving the page or losing connection ends your call. Rejoining always requires a click.
 
 ## Run locally
 

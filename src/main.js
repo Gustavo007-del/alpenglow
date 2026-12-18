@@ -7,6 +7,7 @@ import {huts,woods,banks} from './forest.js'
 import {createRabbit} from './rabbit.js'
 import {play,$} from './play.js'
 import {createSocial} from './social.js'
+import {accountGate} from './account.js'
 
 async function start() {
   const scene=new THREE.Scene()
@@ -77,15 +78,17 @@ async function start() {
   settings('auto')
   window.addEventListener('resize',resize)
   const controls=play(camera,rabbit,trees,settings)
-  const social=createSocial({controls,scene,camera,rabbit,trees})
+  const gate=accountGate(controls,rabbit)
+  let social
   const clock=new THREE.Clock()
   let time=0
   function draw(dt) {
     time+=dt
     controls.update(dt,time)
-    social.update(dt,time)
+    social?.update(dt,time)
     const p=rabbit.root.position
     uniforms.bunny.value.copy(p)
+    if(!rabbit.root.visible)uniforms.bunny.value.set(9999,0,9999)
     uniforms.clock.value=time
     updateTrees(camera.position.x,camera.position.z)
     sun.target.position.set(Math.round(p.x),Math.round(p.y),Math.round(p.z))
@@ -94,7 +97,6 @@ async function start() {
     renderer.render(scene,camera)
   }
   progress(90)
-  await social.ready
   await new Promise(done=>requestAnimationFrame(done))
   draw(0)
   progress(100)
@@ -118,6 +120,8 @@ async function start() {
   }
   $('loader').classList.add('loaded')
   requestAnimationFrame(animate)
+  await gate.ready
+  social=createSocial({controls,scene,camera,rabbit,trees,gate})
 }
 $('retry').onclick=()=>location.reload()
 start().catch(err=>{

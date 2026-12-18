@@ -10,7 +10,10 @@ import { forest, height, shore } from '../src/world.js'
 
 async function room(t, options) {
   const server = createServer()
-  const meadow = attachMeadow(server, options)
+  const authenticate=req=>async()=>({profile:{id:req.headers.cookie,name:req.headers.cookie,username:req.headers.cookie},expires:Date.now()+60000})
+  const meadow = attachMeadow(server, {authenticate,...options})
+  const users=new Map()
+  let count=0
   const sockets = new Set()
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -21,7 +24,8 @@ async function room(t, options) {
   })
   const host = '127.0.0.1:' + server.address().port
   return async function visit({ token, handshake = true, ...options } = {}) {
-    const socket = new WebSocket('ws://' + host + '/meadow', { origin: 'http://' + host, ...options })
+    const user=users.get(token)||'player'+(++count)
+    const socket = new WebSocket('ws://' + host + '/meadow', { origin: 'http://' + host,headers:{cookie:user}, ...options })
     sockets.add(socket)
     const messages = []
     socket.on('message', raw => messages.push(JSON.parse(raw)))
@@ -42,6 +46,7 @@ async function room(t, options) {
       send({ type: 'hello', token })
       client.welcome = await next('welcome')
       client.self = client.welcome.self
+      users.set(client.welcome.token,user)
     }
     return client
   }
@@ -82,7 +87,7 @@ test('new rabbits see one another and share movement, landing, chat and reset', 
   alice.send({ type: 'chat', text: '  Hello\nthere 🌱 ', id: bob.self.id, name: 'Impostor' })
   const chat = await bob.next('chat')
   assert.deepEqual(await alice.next('chat'), chat)
-  assert.equal(chat.text, 'Hello there 🌱')
+  assert.equal(chat.text, 'Hello\nthere 🌱')
   assert.equal(chat.name, alice.self.name)
   assert.equal(chat.id, alice.self.id)
   alice.send({ type: 'reset' })
@@ -138,7 +143,7 @@ test('leave and broken sockets disappear immediately, tokens resume safely and e
   await wait(850)
   const fresh = await visit({ token })
   assert.equal(fresh.welcome.resumed, false)
-  assert.notEqual(fresh.self.id, alice.self.id)
+  assert.equal(fresh.self.id, alice.self.id)
   assert.deepEqual(fresh.welcome.players, [bob.self])
 })
 
@@ -178,6 +183,34 @@ test('invalid frames, chat spam, cross-origin connections and impossible poses a
   assert.equal(walkable(-8.1, 1.1), false)
   assert.equal(walkable(27, -150), false)
   assert.equal(walkable(282, 0), false)
+})
+
+test('only selected players receive group messages, voice presence and signals', async t => {
+  const visit = await room(t)
+  const a = await visit(), b = await visit(), c = await visit(), outsider = await visit()
+  const members = [c.self.id, b.self.id, a.self.id]
+  outsider.send({type:'chat',members,text:'invalid'})
+  await outsider.next('error')
+  a.send({type:'chat',members,text:'private'})
+  for(const client of [a,b,c]){
+    const packet=await client.next('chat')
+    assert.equal(packet.text,'private')
+    assert.deepEqual(packet.members,[...members].sort())
+  }
+  outsider.send({type:'voice',enabled:true})
+  await outsider.next('voice')
+  for(const client of [a,b]){
+    client.send({type:'voice',enabled:true,members})
+    await c.next('voice',m=>m.id===client.self.id && !!m.members)
+  }
+  const late=await visit()
+  assert.equal(late.welcome.players.find(p=>p.id===a.self.id).voice,false)
+  const data={description:{type:'offer',sdp:'v=0\r\n'}}
+  for(const to of [outsider.self.id,b.self.id])a.send({type:'signal',to,data})
+  assert.equal((await b.next('signal')).from,a.self.id)
+  a.send({type:'chat',text:'public'})
+  assert.equal((await outsider.next('chat')).text,'public')
+  assert.ok(!outsider.messages.some(m=>m.members||m.type==='signal'))
 })
 
 test('voice is opt-in, relays only valid signals to one listener and frees seats on exit', async t => {
