@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {height, insideCabin, clamp, mix, collisions} from './world.js'
+import {height, floorHeight, cabinAt, cabins, insideCabin, clamp, mix, collisions} from './world.js'
 
 export const $=id=>document.getElementById(id)
 function soundscape() {
@@ -68,7 +68,7 @@ export function play(camera,rabbit,trees,onQuality) {
   let yaw,pitch,zoom,actual,ground,air,vertical,speed,hideAt=Infinity
   function place({x,z,yaw:heading},resetView=false) {
     air=vertical=speed=0
-    ground=height(x,z)
+    ground=floorHeight(x,z)
     hero.position.set(x,ground,z)
     hero.rotation.y=heading
     vel.set(0,0)
@@ -82,7 +82,7 @@ export function play(camera,rabbit,trees,onQuality) {
     hideAt=Infinity
   }
   const controls={
-    update,place,stop,rooted:false,
+    update,place,stop,rooted:false,doors:[],
     face(x,z){
       const p=hero.position
       yaw=Math.atan2(p.x-x,p.z-z)
@@ -208,8 +208,8 @@ export function play(camera,rabbit,trees,onQuality) {
     const steps=1+Math.floor(vel.length()*dt/.094)
     for(let j=0;j<steps;j++){
       const x=p.x+vel.x*dt/steps,z=p.z+vel.y*dt/steps
-      if(clear(x,p.z))p.x=x
-      if(clear(p.x,z))p.z=z
+      if(clear(x,p.z,controls.doors))p.x=x
+      if(clear(p.x,z,controls.doors))p.z=z
     }
     speed=Math.hypot(p.x-ox,p.z-oz)/Math.max(.00001,dt)
     if(input.length()>.02){
@@ -221,7 +221,7 @@ export function play(camera,rabbit,trees,onQuality) {
     vertical-=dt*15.7
     air=Math.max(0,air+vertical*dt)
     if(air===0)vertical=0
-    const surface=height(p.x,p.z)
+    const surface=floorHeight(p.x,p.z)
     p.y=surface+air+.013
     ground=mix(ground,surface,1-Math.exp(-dt*14))
     rabbit.update(dt,time,speed,air)
@@ -231,7 +231,10 @@ export function play(camera,rabbit,trees,onQuality) {
     let reach=zoom
     for(let i=.16;i<zoom;i+=.14) {
       const x=p.x+dx*i,z=p.z+dz*i
-      if(insideCabin(x,z,.36)||hitsTree(x,z)){reach=Math.max(.65,i-.17);break}
+      const h=cabins[cabinAt(x,z)]
+      const ceiling=h && ground+.322+air*.56+i*Math.sin(tilt)>h[5]+2.17*h[3]-.08
+      if(ceiling||insideCabin(x,z,.12,controls.doors)){reach=Math.max(.32,i-.17);break}
+      if(hitsTree(x,z)){reach=Math.max(.65,i-.17);break}
     }
     actual=Math.min(reach,mix(actual,reach,1-Math.exp(-dt*7)))
     const x=p.x+dx*actual,z=p.z+dz*actual

@@ -1,0 +1,22 @@
+import {cabins,nearDoor,doorBlocked,insideCabin} from '../src/world.js'
+
+export function changeDoor(actor,players,cabin,open,previous){
+  if(!actor || !Number.isInteger(cabin) || !cabins[cabin] || typeof open!=='boolean' ||
+    !nearDoor(cabin,actor.x,actor.z))return {error:'Move closer to the door'}
+  const at=Date.now()
+  if(actor.vine?.until>at)return {error:'Wait for the vines to release'}
+  if(open===!!previous?.open || at-previous?.at<650)return {error:'The door has just moved'}
+  if(players.some(p=>doorBlocked(cabin,p.x,p.z,open)))
+    return {error:open?'Step clear of the swinging panels':'A rabbit is in the doorway'}
+  return {type:'door',cabin,open,at}
+}
+
+// Check the segment as well as the end point. A fast move must not skip
+// across a thin wall or a closed door between two valid patches of floor.
+export function crossesWall(player,x,z,doors){
+  const dx=x-player.x,dz=z-player.z
+  const steps=Math.ceil(Math.hypot(dx,dz)/.18)
+  for(let j=1;j<steps;j++)
+    if(insideCabin(player.x+dx*j/steps,player.z+dz*j/steps,.23,doors))return true
+  return false
+}

@@ -39,6 +39,12 @@ function populate(geometry, count, radius) {
 const plantShader=optics+groundInfo+`
   attribute vec4 plant;
   uniform float radius;
+  uniform vec4 cabinMask;
+  bool underFloor(vec2 p){
+    vec2 d=p-cabinMask.xy;
+    vec2 local=mat2(cabinMask.z,cabinMask.w,-cabinMask.w,cabinMask.z)*d;
+    return abs(local.x)<2.37 && abs(local.y)<3.06;
+  }
   varying vec3 color, wp;
   vec2 origin(){
     vec2 c=cameraPosition.xz;
@@ -89,7 +95,7 @@ export function meadow(scene,uniforms){
     float far=step(.5,kind);
     vec2 cam=p-cameraPosition.xz;
     vec2 forward=-vec2(viewMatrix[0].z,viewMatrix[2].z);
-    if(dist>radius || dot(cam,forward)<-.6 || dist<far*4.){
+    if(dist>radius || dot(cam,forward)<-.6 || dist<far*4. || underFloor(p)){
       gl_Position=vec4(2.,2.,2.,1.);return;
     }
     vec4 info=readField(p);
@@ -138,7 +144,7 @@ export function meadow(scene,uniforms){
       float d=distance(p,cameraPosition.xz);
       vec4 info=readField(p);
       float y=decode(info);
-      if(d<5. || d>48. || y<.49 || info.b>.68){
+      if(d<5. || d>48. || y<.49 || info.b>.68 || underFloor(p)){
         gl_Position=vec4(2.,2.,2.,1.);return;
       }
       float width=.56+plant.w*.51;
@@ -212,7 +218,7 @@ export function meadow(scene,uniforms){
       float a=plant.z;
       vec4 info=readField(p);
       float y=decode(info);
-      if(y<.68 || info.b>.49 || dist>radius || cluster<.39+seed*.39 || length(p-bunny.xz)<.37) {
+      if(y<.68 || info.b>.49 || dist>radius || cluster<.39+seed*.39 || length(p-bunny.xz)<.37 || underFloor(p)) {
         gl_Position=vec4(2.,2.,2.,1.);return;
       }
       float t=position.y;

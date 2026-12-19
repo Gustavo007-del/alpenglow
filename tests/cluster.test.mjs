@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import test from 'node:test'
+import {checkDoor} from './helpers/doors.mjs'
 import { setTimeout as wait } from 'node:timers/promises'
 import { WebSocket } from 'ws'
 import { attachMeadow } from '../server/meadow.mjs'
@@ -113,6 +114,11 @@ test('PostgreSQL shares spawns, movement, chat, departures and reconnects across
   await observer.next('join', m => m.player.id === a.self.id)
   back.send({ type: 'leave' })
   await observer.next('leave', m => m.id === a.self.id)
+})
+
+test('PostgreSQL shares cabin doors and late join snapshots across servers',options,async t=>{
+  const [west,east]=await cluster(t)
+  await checkDoor(await west(),await east(),east)
 })
 
 test('PostgreSQL resolves simultaneous vine casts and preserves the lock through a socket rotation',options,async t=>{

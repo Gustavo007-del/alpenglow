@@ -26,7 +26,7 @@ async function start() {
   function progress(v) { $('progress').value=v }
   progress(8)
   const uniforms={
-    sun:u(lightDir),bunny:u(new THREE.Vector3()),clock:u(0),
+    sun:u(lightDir),bunny:u(new THREE.Vector3()),clock:u(0),cabinMask:u(new THREE.Vector4()),
     shadowTex:u(null),shadowMat:u(sun.shadow.matrix),seeds:u(randomTexture())
   }
   const loader=new THREE.TextureLoader()
@@ -47,6 +47,7 @@ async function start() {
   uniforms.shade=u(sunlight(trees))
   progress(53)
   await Promise.all([house,range,...maps])
+  const updateHuts=await house
   const rabbit=await animal, updateTrees=await forest
   scene.add(rabbit.root)
   sky(scene,uniforms)
@@ -87,6 +88,7 @@ async function start() {
     controls.update(dt,time)
     social?.update(dt,time)
     const p=rabbit.root.position
+    updateHuts(controls.doors,p,uniforms.cabinMask.value)
     uniforms.bunny.value.copy(p)
     if(!rabbit.root.visible)uniforms.bunny.value.set(9999,0,9999)
     uniforms.clock.value=time

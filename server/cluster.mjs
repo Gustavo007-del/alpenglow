@@ -3,6 +3,7 @@ import { Client } from 'pg'
 import { spawn } from './terrain.mjs'
 import {voiceEvent} from './voice.mjs'
 import {castVine,bindVine} from './vines.mjs'
+import {changeDoor} from './doors.mjs'
 
 const hash = value => createHash('sha256').update(value).digest('hex')
 const key = () => randomBytes(24).toString('base64url')
@@ -60,6 +61,9 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
         room text NOT NULL, id text NOT NULL, ticket text NOT NULL, owner text NOT NULL,
         player jsonb NOT NULL, connected boolean NOT NULL, touched timestamptz NOT NULL,
         PRIMARY KEY (room, id)
+      );
+      CREATE TABLE IF NOT EXISTS alpenglow_doors (
+        room text NOT NULL, cabin integer NOT NULL, state jsonb NOT NULL, PRIMARY KEY(room,cabin)
       );
       LISTEN ${channel};
       COMMIT`)
@@ -133,7 +137,8 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
         [room,player.id,hash(token),owner,player])
       const claim = {type:'claim',player,rotated,replacing:!!saved?.connected,owner}
       await notify(client,claim)
-      return {player,token,owner,claim,rotated,resumed:!!saved,players:[...online.values()].map(r=>r.player)}
+      const doors=await client.query('SELECT state FROM alpenglow_doors WHERE room=$1',[room])
+      return {player,token,owner,claim,rotated,doors:doors.rows.map(r=>r.state),resumed:!!saved,players:[...online.values()].map(r=>r.player)}
     })
   }
 
@@ -147,14 +152,27 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
     })
   }
 
-  function vine({player,owner},target) {
+  function door({owner},cabin,open){
+    return locked(async client=>{
+      const previous=await client.query('SELECT state FROM alpenglow_doors WHERE room=$1 AND cabin=$2',[room,cabin])
+      const {rows}=await client.query(`SELECT owner,player FROM alpenglow_presence WHERE room=$1 AND ${active} FOR UPDATE`,[room])
+      const event=changeDoor(rows.find(r=>r.owner===owner)?.player,rows.map(r=>r.player),cabin,open,previous.rows[0]?.state)
+      if(event.error)return event
+      await client.query(`INSERT INTO alpenglow_doors(room,cabin,state) VALUES($1,$2,$3)
+        ON CONFLICT(room,cabin) DO UPDATE SET state=excluded.state`,[room,cabin,event])
+      await notify(client,event)
+      return event
+    })
+  }
+
+  function vine({player,owner},target,doors) {
     return locked(async client=>{
       // Serialize competing casts with joins and lock the two latest poses.
       const {rows}=await client.query(`SELECT player,owner FROM alpenglow_presence
         WHERE room=$1 AND ${active} AND id IN ($2,$3) FOR UPDATE`,[room,player.id,target])
       const actor=rows.find(r=>r.owner===owner)?.player
       const victim=rows.find(r=>r.player.id===target)?.player
-      const event=castVine(actor,victim)
+      const event=castVine(actor,victim,doors)
       if(event.error)return event
       actor.vineReady=event.ready
       bindVine(victim,event.vine)
@@ -222,7 +240,7 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
   }
 
   return {
-    join,leave,heartbeat,move,voice,vine,close,
+    join,leave,heartbeat,move,voice,vine,door,close,
     publish:event=>run(client=>notify(client,event)),
     pause:()=>{ clearTimeout(idle);idle=setTimeout(close,2000);idle.unref() }
   }

@@ -54,6 +54,7 @@ For development run `npm run dev`. Rebuild with `npm run build` after changes to
 | Face north | N or compass |
 | Open or close the valley map | M or Map |
 | Open text and voice chat | Enter, T or Chat |
+| Open or close nearby cabin doors | E or the door prompt on either side |
 | Wrap the nearest eligible rabbit in vines | V or the leaf button |
 | Close a dialog | Escape or its close button |
 | Return to the ridge | R |

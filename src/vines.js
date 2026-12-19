@@ -1,6 +1,6 @@
 import {Mesh,MeshStandardMaterial,MeshDepthMaterial,RGBADepthPacking,DoubleSide} from 'three'
 import {vineGeometry} from './vine-geometry.js'
-import {height} from './world.js'
+import {floorHeight} from './world.js'
 import {$} from './play.js'
 
 // Both the sun's depth pass and the lit mesh use the same growing silhouette.
@@ -109,7 +109,7 @@ export function createVines(scene,controls,players,send){
     const mesh=spare?.mesh || sprout(age)
     spare=null
     age.value=(now()-vine.start)*.001
-    mesh.position.set(vine.x,height(vine.x,vine.z),vine.z)
+    mesh.position.set(vine.x,floorHeight(vine.x,vine.z),vine.z)
     mesh.rotation.y=vine.yaw
     active.set(player.id,{mesh,age,vine})
     scene.add(mesh)

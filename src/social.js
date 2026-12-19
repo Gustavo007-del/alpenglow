@@ -5,11 +5,13 @@ import {createVisitors} from './visitors.js'
 import {connect} from './connection.js'
 import {createChat} from './chat.js'
 import {createVines} from './vines.js'
+import {cabinDoors} from './doors.js'
 
 export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
   const players = new Map()
-  const visitors = createVisitors(scene,camera,rabbit)
+  const visitors = createVisitors(scene,camera,rabbit,controls.doors)
   const send = packet => network.send(packet)
+  const doors=cabinDoors(controls,rabbit,send)
   const chat = createChat({stop:controls.stop,send})
   const vines = createVines(scene,controls,players,send)
   const solo = {id:'solo',name:'Rabbit',self:true,color:'#ffdfa2'}
@@ -29,6 +31,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
     if (document.querySelector('dialog[open]') || e.target.matches?.('input,textarea,select')) return
     if (e.code === 'Enter' && e.target.tagName === 'BUTTON') return
     if (e.code === 'KeyM') map.open()
+    else if(e.code==='KeyE')doors.use()
     else if (e.code === 'KeyV' && me) vines.cast()
     else if (e.code === 'Enter' || e.code === 'KeyT') chat.open()
     else return
@@ -45,6 +48,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
     me = lastMove = undefined
     resetting = false
     vines.clear()
+    doors.sync(null)
     players.clear()
     visitors.clear()
     refresh(state)
@@ -75,6 +79,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
     const player = players.get(packet.id)
     switch (packet.type) {
       case 'welcome':
+        doors.sync(packet.doors)
         gate.enter(packet.self)
         if (packet.rotated && me?.id === packet.self.id) return renew(packet)
         me = {...packet.self,self:true}
@@ -84,6 +89,8 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
         vines.welcome(me,packet.now)
         if (packet.resumed) chat.event('Welcome back, '+me.name+'.')
         return refresh()
+      case 'door':return doors.receive(packet)
+      case 'door-error':return doors.notice(packet.message)
       case 'vine':
         if(packet.id===me?.id){resetting=false;lastMove=undefined}
         return vines.receive(packet)
@@ -148,6 +155,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
   }
   function update(dt,time) {
     vines.update()
+    doors.update()
     move()
     visitors.update(dt,time,chat.speaking)
   }

@@ -4,6 +4,8 @@ import { walkable, spawn, prepareTerrain } from './terrain.mjs'
 import { setVoice, signal, sameCall, voiceEvent } from './voice.mjs'
 import { sharedRoom } from './cluster.mjs'
 import { castVine, bindVine } from './vines.mjs'
+import {changeDoor,crossesWall} from './doors.mjs'
+import {cabins,nearDoor} from '../src/world.js'
 
 const colors = ['#f9d187', '#b1dece', '#f9bba5', '#adcfef', '#eee2a2', '#d8b8df', '#cee19f', '#efb8c8']
 const maxPlayers = 64
@@ -66,12 +68,18 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
   })
   const online = new Map(), sessions = new Map(), changes = new Set()
   const remote = new Map()
+  const doors=[]
   const shared = databaseUrl && sharedRoom({databaseUrl,room,receive,failed(){
     remote.clear()
     for(const socket of wss.clients) socket.close(1012,'Rejoining meadow')
   }})
 
   function receive(event) {
+    if(event.type==='door'){
+      if(doors[event.cabin]?.at>=event.at)return
+      doors[event.cabin]=event
+      return broadcast(event)
+    }
     if(event.type==='vine'){
       const target=online.get(event.id) || remote.get(event.id)
       const actor=online.get(event.vine.by) || remote.get(event.vine.by)
@@ -188,6 +196,7 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
     let peer, joining = false, renew
     const frames = bucket(240, 75), invalid = bucket(6, .5), allowVine=bucket(2,1)
     let casting=false
+    const allowDoor=bucket(2,1.6)
     const reply = event => send(socket, event)
     const error = message => reply({ type: 'error', message })
     const helloTimeout = setTimeout(() => socket.close(1008, 'Hello required'), 10000)
@@ -225,7 +234,8 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
       }
       online.set(player.id,peer)
       if(socket.readyState !== WebSocket.OPEN) return leave()
-      reply({type:'welcome',self:player,players:roster(players,player.id),token:result.token,resumed,rotated,now:Date.now()})
+      for(const state of result.doors)if(!(doors[state.cabin]?.at>state.at))doors[state.cabin]=state
+      reply({type:'welcome',self:player,players:roster(players,player.id),doors:doors.filter(Boolean),token:result.token,resumed,rotated,now:Date.now()})
       renew=setTimeout(()=>reply({type:'rotate'}),270000)
       renew.unref()
     }
@@ -262,7 +272,7 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
       peer.lastMove = performance.now()
       sessions.set(peer.token, peer)
       online.set(player.id, peer)
-      reply({ type: 'welcome', self: player, players:roster(players,player.id), token: peer.token, resumed, now:Date.now() })
+      reply({ type: 'welcome', self: player, players:roster(players,player.id), doors:doors.filter(Boolean), token: peer.token, resumed, now:Date.now() })
       broadcast({ type: 'join', player }, peer)
     }
 
@@ -295,6 +305,18 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
           leave()
           return socket.close(1000, 'Left meadow')
         case 'ping': return reply({ type: 'pong' })
+        case 'door': {
+          const {cabin,open}=msg
+          if(!allowDoor())return
+          const done=event=>event.error ? reply({type:'door-error',message:event.error}) : receive(event)
+          if(!Number.isInteger(cabin)||!cabins[cabin]||typeof open!=='boolean'||!nearDoor(cabin,player.x,player.z))
+            return done({error:'Move closer to the door'})
+          if(shared){
+            shared.door(peer,cabin,open).then(done,()=>socket.close(1012,'Rejoining meadow'))
+            return
+          }
+          return done(changeDoor(player,[...online.values()].map(p=>p.player),cabin,open,doors[cabin]))
+        }
         case 'vine': {
           if(casting || !allowVine())return
           const reject=message=>reply({type:'vine-error',message})
@@ -302,11 +324,11 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
             return reject('Choose another rabbit nearby.')
           if(player.vineReady>Date.now() || player.vine?.until>Date.now())return reject('Your vines are resting.')
           if(!shared){
-            const event=castVine(player,online.get(msg.target)?.player)
+            const event=castVine(player,online.get(msg.target)?.player,doors)
             return event.error ? reject(event.error) : receive(event)
           }
           casting=true
-          shared.vine(peer,msg.target).then(event=>{
+          shared.vine(peer,msg.target,doors).then(event=>{
             casting=false
             if(event.error)return reject(event.error)
             receive(event)
@@ -317,8 +339,8 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
           if(player.vine?.until>Date.now())return
           const { x, z, yaw, speed, air } = msg
           if (![x, z, yaw, speed, air].every(Number.isFinite) ||
-            speed < 0 || speed > 9.01 || air < 0 || air > 1.1 || !walkable(x, z) ||
-            !peer.distance(Math.hypot(x - player.x, z - player.z))) {
+            speed < 0 || speed > 9.01 || air < 0 || air > 1.1 || !walkable(x, z,doors) ||
+            !peer.distance(Math.hypot(x - player.x, z - player.z)) || crossesWall(player,x,z,doors)) {
             return reply({ type: 'position', player })
           }
           Object.assign(player, { x, z, yaw: yaw % (2 * Math.PI), speed, air })

@@ -2,7 +2,8 @@ import { walkable } from './terrain.mjs'
 
 // The pose and both deadlines belong to the server. The same decision runs
 // inside the shared room transaction and in a single-process meadow.
-export function castVine(actor, target, now=Date.now()) {
+export function castVine(actor, target, doors) {
+  const now=Date.now()
   if (!actor || !target || actor.id === target.id) return {error:'Choose another rabbit nearby.'}
   if (actor.vineReady > now || actor.vine?.until > now) return {error:'Your vines are resting.'}
   if (target.vine?.until + 6000 > now) return {error:'That rabbit is protected.'}
@@ -11,7 +12,7 @@ export function castVine(actor, target, now=Date.now()) {
   const distance=Math.hypot(dx,dz)
   if (distance>8 || target.air || actor.air) return {error:'Both rabbits must be on the ground within 8 m.'}
   for (let step=.25;step<distance;step+=.25) {
-    if (!walkable(actor.x+dx*step/distance,actor.z+dz*step/distance))
+    if (!walkable(actor.x+dx*step/distance,actor.z+dz*step/distance,doors))
       return {error:'Find a clear path to the other rabbit.'}
   }
   // Pin the feet during the initial half-second of growth, then hold for 3 s.

@@ -1,6 +1,6 @@
 import {Vector3} from 'three'
 import {createPeerRabbit} from './rabbit.js'
-import {height, insideCabin, mix} from './world.js'
+import {floorHeight, height, insideCabin, mix} from './world.js'
 
 function label(player) {
   const tag = document.createElement('div')
@@ -17,16 +17,16 @@ function label(player) {
   return {tag, bubble, until:0, width:Math.round(player.name.length*7.5+38)}
 }
 
-function obstructed(eye, point, distance) {
+function obstructed(eye, point, distance,doors) {
   for (let f = 1 / distance; f < .98; f += 1 / distance) {
     const x = mix(eye.x,point.x,f), z = mix(eye.z,point.z,f), y = mix(eye.y,point.y,f)
     const ground = height(x,z)
-    if (ground > y || (y < ground + 3.7 && insideCabin(x,z,0))) return true
+    if (ground > y || (y < ground + 3.7 && insideCabin(x,z,0,doors))) return true
   }
   return false
 }
 
-export function createVisitors(scene,camera,rabbit) {
+export function createVisitors(scene,camera,rabbit,doors) {
   const visitors = new Map(), point = new Vector3()
   const labels = [], placed = []
   const edges=[], visibleEdges=[]
@@ -143,7 +143,7 @@ export function createVisitors(scene,camera,rabbit) {
     plate.y = (1-point.y)*innerHeight/2
     point.copy(position)
     point.y += .87
-    if (!self && obstructed(camera.position,point,distance)) {
+    if (!self && obstructed(camera.position,point,distance,doors)) {
       tag.hidden = true
       return
     }
@@ -188,7 +188,7 @@ export function createVisitors(scene,camera,rabbit) {
       position.x += dx*alpha
       position.z += dz*alpha
       peer.air = mix(peer.air,p.air,alpha)
-      position.y = height(position.x,position.z)+.013+peer.air
+      position.y = floorHeight(position.x,position.z)+.013+peer.air
       const theta = p.yaw - rotation.y
       rotation.y += alpha*Math.atan2(Math.sin(theta),Math.cos(theta))
       avatar.update(dt,time+phase,p.speed,peer.air)

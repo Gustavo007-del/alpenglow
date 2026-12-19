@@ -12,7 +12,15 @@ async function model(name){
   return part
 }
 export async function huts(scene) {
-  const hut=await model('cabin')
+  const [hut,{scene:insert}]=await Promise.all([model('cabin'),new GLTFLoader().loadAsync(asset('/models/doorway.glb'))])
+  const right=insert.getObjectByName('Right')
+  right.attach(insert.getObjectByName('Latch'))
+  insert.traverse(o=>{
+    if(o.isMesh){
+      o.material=hut.material
+      o.castShadow=o.receiveShadow=true
+    }
+  })
   const variants=[hut.geometry]
   for(const tint of [[.38,.67,.96],[.56,.65,.67]]){
     const geometry=hut.geometry.clone()
@@ -25,13 +33,45 @@ export async function huts(scene) {
     variants.push(geometry)
   }
   if(hut.material.map) hut.material.map.anisotropy=8
+  // Share the original vertex buffers. Omit the solid backing, twelve lower
+  // gable boards and old doors from cabin.py, retaining both frame posts.
+  const shells=variants.map(source=>{
+    const geometry=new THREE.BufferGeometry()
+    for(const [key,attribute] of Object.entries(source.attributes))geometry.setAttribute(key,attribute)
+    const indices=source.index.array
+    geometry.setIndex([[0,36],[72,9786],[10794,16884],[17592,17676],[19128,19212],[20028,indices.length]]
+      .flatMap(([a,b])=>Array.from(indices.subarray(a,b))))
+    return geometry
+  })
+  const houses=[]
   for(const [x,z,a,s,roof,y] of cabins){
     const c=new THREE.Mesh(variants[roof],hut.material)
     c.position.set(x,y-.025,z)
     c.rotation.y=a
     c.scale.setScalar(s)
     c.receiveShadow=c.castShadow=true
+    const parts=insert.clone()
+    c.add(parts)
+    parts.visible=false
+    houses.push({c,parts,roof,left:parts.getObjectByName('Left'),right:parts.getObjectByName('Right')})
     scene.add(c)
+  }
+  return (doors,p,mask)=>{
+    mask.set(10000,10000,1,0)
+    const now=performance.now()
+    for(let i=0;i<houses.length;i++){
+      const {c,parts,roof,left,right}=houses[i], state=doors[i]
+      const near=Math.abs(p.x-c.position.x)<10 && Math.abs(p.z-c.position.z)<10
+      const t=state?.since ? Math.min(1,(now-state.since)/630) : 1
+      const open=state?.open ? t : 1-t
+      parts.visible=near || open>0
+      c.geometry=parts.visible?shells[roof]:variants[roof]
+      if(!parts.visible)continue
+      if(near)mask.set(c.position.x,c.position.z,Math.cos(c.rotation.y)/c.scale.x,Math.sin(c.rotation.y)/c.scale.x)
+      const angle=1.74*open*open*(3-2*open)
+      left.rotation.y=-angle
+      right.rotation.y=angle
+    }
   }
 }
 

@@ -125,14 +125,51 @@ export function generateTrees() {
     [-8.1,1.1,10,0],[-12,4,12,1],[37,-58,6,1],[-32,-38,6.8,2],[-31,-69,5,0]])put(...p)
   return trees
 }
-export function insideCabin(x,z,margin=.23) {
-  for(const [px,pz,angle,scale] of cabins) {
+// Horizontal coordinates in metres, relative to the middle of the sill.
+export function doorway(id,x,z){
+  const [px,pz,a,s]=cabins[id], dx=x-px,dz=z-pz
+  return {across:dx*Math.cos(a)-dz*Math.sin(a),out:dx*Math.sin(a)+dz*Math.cos(a)-3.135*s,s}
+}
+export function nearDoor(id,x,z){
+  const {across,out,s}=doorway(id,x,z)
+  return Math.abs(across)<2.14*s+.1 && Math.hypot(Math.max(0,Math.abs(across)-1.25*s),out)<2.1
+}
+export function doorBlocked(id,x,z,open,margin=.23){
+  const {across,out,s}=doorway(id,x,z)
+  if(!open)return out>-.375*s-margin && out<.015*s+margin && Math.abs(across)<1.55*s+margin
+  const u=Math.abs(across)-1.55*s
+  // Distance to the nearest swung panel, including the iron latch.
+  const t=clamp(.1684*u+.9857*out,0,1.8*s)
+  return Math.hypot(u-.1684*t,out-.9857*t)<margin+.11*s
+}
+export function cabinAt(x,z){
+  for(let i=0;i<cabins.length;i++){
+    const h=cabins[i]
+    if(Math.abs(x-h[0])>5 || Math.abs(z-h[1])>5)continue
+    const {across,out,s}=doorway(i,x,z)
+    if(Math.abs(across)<2.36*s && Math.abs(out+3.135*s)<3.25*s)return i
+  }
+  return -1
+}
+export function floorHeight(x,z){
+  const h=cabins[cabinAt(x,z)]
+  return h ? h[5]-.025+.112*h[3] : height(x,z)
+}
+export function insideCabin(x,z,margin=.23,doors) {
+  for(let i=0;i<cabins.length;i++) {
+    const [px,pz,angle,scale]=cabins[i]
     const dx=x-px,dz=z-pz
     if(Math.abs(dx)>6 || Math.abs(dz)>6)continue
     const c=Math.cos(angle),s=Math.sin(angle)
     const localZ=(dx*s+dz*c)/scale
+    const lateral=Math.abs(dx*c-dz*s)
+    if(doors){
+      if(doors[i]?.open && localZ>2.6 && doorBlocked(i,x,z,true,margin))return true
+      if(lateral<2.14*scale-margin && localZ*scale>margin-2.62*scale &&
+         (localZ*scale<2.76*scale-margin || (doors[i]?.open && lateral<1.48*scale-margin)))continue
+    }
     const half=localZ<-.25 && localZ>-2.8 ? 3.04:2.54
-    if(Math.abs(dx*c-dz*s)<half*scale+margin && Math.abs(localZ)*scale<3.15*scale+margin)return true
+    if(lateral<half*scale+margin && Math.abs(localZ)*scale<3.15*scale+margin)return true
   }
   return false
 }
@@ -154,8 +191,8 @@ export function collisions(trees) {
     }
     return false
   }
-  function clear(x,z) {
-    return Math.abs(x)<282 && Math.abs(z)<282 && height(x,z)>.044 && !insideCabin(x,z) && !hitsTree(x,z)
+  function clear(x,z,doors) {
+    return Math.abs(x)<282 && Math.abs(z)<282 && height(x,z)>.044 && !insideCabin(x,z,.23,doors) && !hitsTree(x,z)
   }
   return {hitsTree,clear}
 }

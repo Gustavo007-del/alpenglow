@@ -6,7 +6,8 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { WebSocket } from 'ws'
 import { attachMeadow } from '../server/meadow.mjs'
 import { prepareTerrain, spawn, walkable } from '../server/terrain.mjs'
-import { forest, height, shore } from '../src/world.js'
+import { cabins, forest, height, shore } from '../src/world.js'
+import { checkDoor } from './helpers/doors.mjs'
 
 async function room(t, options) {
   const server = createServer()
@@ -183,6 +184,24 @@ test('invalid frames, chat spam, cross-origin connections and impossible poses a
   assert.equal(walkable(-8.1, 1.1), false)
   assert.equal(walkable(27, -150), false)
   assert.equal(walkable(282, 0), false)
+})
+
+test('every cabin has a passable open entrance, solid walls and a closed barrier',()=>{
+  prepareTerrain()
+  for(const [i,[x,z,a,s]] of cabins.entries()){
+    const open={[i]:{open:true}}
+    const clear=(u,v,doors)=>walkable(x+u*Math.cos(a)+v*Math.sin(a),z-u*Math.sin(a)+v*Math.cos(a),doors)
+    for(let d=0;d<3.135*s+2;d+=.08)assert.ok(clear(0,d,open),'cabin '+i)
+    assert.equal(clear(0,3.1*s,[]),false)
+    assert.equal(clear(2.34*s,0,open),false)
+    assert.equal(clear(0,-2.87*s,open),false)
+    assert.equal(clear(1.7*s,4.1*s,open),false)
+  }
+})
+
+test('door state, proximity and safe entry are enforced for the room',async t=>{
+  const visit=await room(t)
+  await checkDoor(await visit(),await visit(),visit)
 })
 
 test('vines pin a nearby grounded target, restore late joiners and release on the server clock', async t => {
