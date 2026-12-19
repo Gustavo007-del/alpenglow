@@ -2,6 +2,7 @@ import './map.css'
 import { cabins, clamp, height, lake, mix, noise, random, smooth } from './world.js'
 import {launch,landing} from './zipline-path.js'
 import {dock} from './dock.js'
+import {shop} from './shop-site.js'
 
 // North is -Z. Both the relief plate and the overlays use world metres.
 const radius = 310
@@ -377,6 +378,21 @@ export function createMap({trees, getPlayers, getBoat, onFace, onOpen}) {
     label('West Wood', -190,-31)
     if (side > 400 || zoom > 1.2) label('South Ridge', 26,227)
     for (const [x,z] of cabins) drawHut(ctx,sx(x),sz(z),clamp(side*zoom/540,.7,1.5))
+    ctx.save()
+    ctx.translate(sx(shop.x),sz(shop.z))
+    ctx.fillStyle='#244536'
+    ctx.strokeStyle='#ffe3a6'
+    ctx.lineWidth=1.6
+    ctx.beginPath()
+    ctx.arc(0,0,9,0,Math.PI*2)
+    ctx.fill()
+    ctx.stroke()
+    ctx.strokeRect(-4,-2,8,6.5)
+    ctx.beginPath()
+    ctx.arc(0,-2,2.2,Math.PI,2*Math.PI)
+    ctx.stroke()
+    ctx.restore()
+    label('Shop',shop.x+30/unit(),shop.z+4/unit())
     const distance = [100,50,20,10,5,2,1].find(m => m*unit() < side*.2)
     const scale = el('.vm-bar')
     scale.textContent = distance + ' m'

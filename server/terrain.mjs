@@ -1,5 +1,6 @@
 import { buildWorld, cabins, collisions, forest, generateTrees, height, shore } from '../src/world.js'
 import {platformAt} from '../src/zipline-path.js'
+import {shop} from '../src/shop-site.js'
 
 export let walkable
 let trees
@@ -15,7 +16,7 @@ export function prepareTerrain() {
 // Keep open grass underfoot and room behind the rabbit for the 5.1 m camera.
 // Leave the original ridge clear for players who explicitly choose to reset.
 function meadow(x, z) {
-  if(platformAt(x,z))return false
+  if(platformAt(x,z) || (x-shop.x)**2+(z-shop.z)**2<11**2)return false
   if (x*x + z*z < spacing**2 || forest(x, z) > .23 || shore(x, z) < 8 || !walkable(x, z)) return false
   const y = height(x, z)
   if (Math.abs(height(x, z + 5) - y) > 1.5 || Math.abs(height(x, z - 5) - y) > 1.75 ||

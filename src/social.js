@@ -8,12 +8,14 @@ import {createVines} from './vines.js'
 import {cabinDoors} from './doors.js'
 import {createZipline} from './zipline.js'
 import {createBoat} from './boat.js'
+import {createShop} from './shop.js'
 
 export function createSocial({controls,scene,camera,rabbit,trees,gate,drawZipline,drawBoat}) {
   const players = new Map()
   const visitors = createVisitors(scene,camera,rabbit,controls.doors)
   const send = packet => network.send(packet)
   const doors=cabinDoors(controls,rabbit,send)
+  const store=createShop(controls,rabbit)
   const line=createZipline({controls,rabbit,players,send,draw:drawZipline})
   const boat=createBoat({controls,players,send,draw:drawBoat})
   const chat = createChat({stop:controls.stop,send})
@@ -39,6 +41,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate,drawZiplin
     else if(e.code==='KeyE'){
       if(!$('zipline').hidden)line.board()
       else if(!$('boating').hidden)boat.use()
+      else if(!$('shop-open').hidden)store.use()
       else doors.use()
     }
     else if (e.code === 'KeyV' && me) vines.cast()
@@ -51,6 +54,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate,drawZiplin
     chat.refresh(me,[...players.values()],state)
   }
   function status(state) {
+    store.close()
     if(state==='expired'||state==='occupied') gate.lock(state)
     else gate.waiting(state)
     if (me) chat.event('Connection lost. Playing solo while we reconnect.')
@@ -180,6 +184,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate,drawZiplin
   function update(dt,time) {
     vines.update()
     doors.update()
+    store.update(me)
     move()
     visitors.update(dt,time,chat.speaking)
   }

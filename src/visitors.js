@@ -1,5 +1,6 @@
 import {Vector3} from 'three'
 import {createPeerRabbit} from './rabbit.js'
+import {shopWall} from './shop-site.js'
 import {floorHeight, height, insideCabin, mix} from './world.js'
 
 function label(player) {
@@ -21,7 +22,7 @@ function obstructed(eye, point, distance,doors) {
   for (let f = 1 / distance; f < .98; f += 1 / distance) {
     const x = mix(eye.x,point.x,f), z = mix(eye.z,point.z,f), y = mix(eye.y,point.y,f)
     const ground = height(x,z)
-    if (ground > y || (y < ground + 3.7 && insideCabin(x,z,0,doors))) return true
+    if (ground > y || (y < ground + 3.7 && (insideCabin(x,z,0,doors)||shopWall(x,z,0)))) return true
   }
   return false
 }

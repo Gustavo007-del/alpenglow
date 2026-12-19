@@ -12,6 +12,11 @@ export async function buildBoat(scene,timber,uniforms){
   for(const part of [...parts.children]){
     part.castShadow=part.receiveShadow=true
     part.material=part.name.endsWith('Wood')?timber:part.name.endsWith('Metal')?metal:enamel
+    if(part.name==='DockWood'){
+      // Only the mirror clips submerged piles. Keep the shared timber intact.
+      part.material=timber.clone()
+      part.material.clippingPlanes=[new THREE.Plane(new THREE.Vector3(0,1,0),0)]
+    }
     if(part.name.startsWith('Dock')){
       part.position.set(dock.x,0,dock.z)
       scene.add(part)

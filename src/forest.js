@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { asset, height, cabins, random, shore } from './world.js'
 import { meshShader, optics, u } from './nature.js'
+import {shop} from './shop-site.js'
 
 async function model(name){
   const {scene}=await new GLTFLoader().loadAsync(asset('/models/'+name+'.glb'))
@@ -58,6 +59,8 @@ export async function huts(scene) {
   }
   const update=(doors,p,mask)=>{
     mask.set(10000,10000,1,0)
+    if(Math.abs(p.x-shop.x)<10 && Math.abs(p.z-shop.z)<10)
+      mask.set(shop.x,shop.z,Math.cos(shop.yaw),Math.sin(shop.yaw))
     const now=performance.now()
     for(let i=0;i<houses.length;i++){
       const {c,parts,roof,left,right}=houses[i], state=doors[i]

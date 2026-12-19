@@ -99,9 +99,15 @@ export function lake(scene,uniforms,meadow,renderer) {
     water.visible=false
     meadow.show(false)
     renderer.setRenderTarget(reflection)
-    renderer.render(scene,mirror)
-    renderer.setRenderTarget(null)
-    meadow.show(true)
-    water.visible=true
+    const previousClipping=renderer.localClippingEnabled
+    renderer.localClippingEnabled=true
+    try{
+      renderer.render(scene,mirror)
+    }finally{
+      renderer.localClippingEnabled=previousClipping
+      renderer.setRenderTarget(null)
+      meadow.show(true)
+      water.visible=true
+    }
   }
 }

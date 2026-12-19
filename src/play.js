@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import {height, floorHeight, cabinAt, cabins, insideCabin, clamp, mix, collisions} from './world.js'
 import {heading} from './zipline-path.js'
+import {shopWall} from './shop-site.js'
 
 export const $=id=>document.getElementById(id)
 function soundscape() {
@@ -275,7 +276,7 @@ export function play(camera,rabbit,trees,onQuality) {
       const x=p.x+dx*i,z=p.z+dz*i
       const h=cabins[cabinAt(x,z)]
       const ceiling=h && ground+.322+air*.56+i*Math.sin(tilt)>h[5]+2.17*h[3]-.08
-      if(ceiling||insideCabin(x,z,.12,controls.doors)){reach=Math.max(.32,i-.17);break}
+      if(ceiling||insideCabin(x,z,.12,controls.doors)||shopWall(x,z,.12)){reach=Math.max(.32,i-.17);break}
       if(hitsTree(x,z)){reach=Math.max(.65,i-.17);break}
     }
     actual=Math.min(reach,mix(actual,reach,1-Math.exp(-dt*7)))

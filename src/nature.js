@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import {asset, random, height, lightDir, cabins, clamp} from './world.js'
+import {shop} from './shop-site.js'
 
 export const u = v => ({value:v})
 export function randomTexture() {
@@ -55,7 +56,7 @@ export function sunlight(trees) {
     c.arc(t.x,t.z,h*.15,0,Math.PI*2)
     c.fill()
   }
-  for(const [x,z,angle,s] of cabins){
+  for(const [x,z,angle,s] of [...cabins,[shop.x,shop.z,shop.yaw,.84]]){
     c.save()
     c.translate(x,z)
     c.save()
