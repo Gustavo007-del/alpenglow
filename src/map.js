@@ -1,6 +1,7 @@
 import './map.css'
 import { cabins, clamp, height, lake, mix, noise, random, smooth } from './world.js'
 import {launch,landing} from './zipline-path.js'
+import {dock} from './dock.js'
 
 // North is -Z. Both the relief plate and the overlays use world metres.
 const radius = 310
@@ -197,7 +198,7 @@ function drawHut(ctx,x,y,scale) {
   ctx.restore()
 }
 
-export function createMap({trees, getPlayers, onFace, onOpen}) {
+export function createMap({trees, getPlayers, getBoat, onFace, onOpen}) {
   const dialog = document.createElement('dialog')
   dialog.id = 'valley-map'
   dialog.setAttribute('aria-labelledby', 'vm-title')
@@ -350,6 +351,27 @@ export function createMap({trees, getPlayers, onFace, onOpen}) {
     }
     ctx.restore()
     label('Zipline',launch.x,launch.z+18/unit())
+    ctx.save()
+    ctx.strokeStyle='#583a26'
+    ctx.lineWidth=3
+    ctx.beginPath()
+    ctx.moveTo(sx(dock.x),sz(dock.z))
+    ctx.lineTo(sx(dock.x),sz(dock.z-dock.length))
+    ctx.stroke()
+    const boat=getBoat()
+    ctx.translate(sx(boat.x),sz(boat.z))
+    ctx.rotate(-boat.yaw)
+    ctx.fillStyle='#ffde91'
+    ctx.lineWidth=1.5
+    ctx.beginPath()
+    ctx.moveTo(0,-7)
+    ctx.quadraticCurveTo(-5,-4,-3.5,6)
+    ctx.lineTo(3.5,6)
+    ctx.quadraticCurveTo(5,-4,0,-7)
+    ctx.fill()
+    ctx.stroke()
+    ctx.restore()
+    label('Dock',dock.x-23/unit(),dock.z-5/unit(),true)
     label('Alpine Lake', lake.x,lake.z+3,true)
     label('High Meadow', 6,56)
     label('West Wood', -190,-31)
@@ -428,7 +450,8 @@ export function createMap({trees, getPlayers, onFace, onOpen}) {
     const players = getPlayers()
     const me = players.find(p => p.self)
     if (!me) return
-    const state = JSON.stringify(players)
+    const {x,z,yaw}=getBoat()
+    const state = JSON.stringify([players,x,z,yaw])
     if (state === lastState && !dirty) return
     lastState = state
     let target = players.find(p => p.id === selected)

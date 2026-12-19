@@ -8,6 +8,7 @@ import {createRabbit} from './rabbit.js'
 import {play,$} from './play.js'
 import {createSocial} from './social.js'
 import {buildZipline} from './zipline.js'
+import {buildBoat} from './boat.js'
 import {accountGate} from './account.js'
 
 async function start() {
@@ -40,6 +41,7 @@ async function start() {
     })
   const house=huts(scene), animal=createRabbit(), range=mountains(scene,uniforms)
   const zipline=house.then(({timber})=>buildZipline(scene,timber))
+  const boat=house.then(({timber})=>buildBoat(scene,timber,uniforms))
   await new Promise(done=>setTimeout(done,20))
   uniforms.field=u(buildWorld())
   const trees=generateTrees()
@@ -48,7 +50,7 @@ async function start() {
   await new Promise(done=>setTimeout(done,25))
   uniforms.shade=u(sunlight(trees))
   progress(53)
-  const [{update:updateHuts},drawZipline]=await Promise.all([house,zipline,range,...maps])
+  const [{update:updateHuts},drawZipline,drawBoat]=await Promise.all([house,zipline,boat,range,...maps])
   const rabbit=await animal, updateTrees=await forest
   scene.add(rabbit.root)
   sky(scene,uniforms)
@@ -86,7 +88,7 @@ async function start() {
   let time=0
   function draw(dt) {
     time+=dt
-    social?.beforeUpdate()
+    social?.beforeUpdate(dt,time)
     controls.update(dt,time)
     social?.update(dt,time)
     const p=rabbit.root.position
@@ -125,7 +127,7 @@ async function start() {
   $('loader').classList.add('loaded')
   requestAnimationFrame(animate)
   await gate.ready
-  social=createSocial({controls,scene,camera,rabbit,trees,gate,drawZipline})
+  social=createSocial({controls,scene,camera,rabbit,trees,gate,drawZipline,drawBoat})
 }
 $('retry').onclick=()=>location.reload()
 start().catch(err=>{

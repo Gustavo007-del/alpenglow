@@ -8,6 +8,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { WebSocket } from 'ws'
 import { attachMeadow } from '../server/meadow.mjs'
 import {launch,platformPoint,heading,duration} from '../src/zipline-path.js'
+import {dock,berth,onDock} from '../src/dock.js'
 
 // Opt in explicitly. Ordinary tests never connect to the deployment database.
 const databaseUrl = process.env.MEADOW_TEST_DATABASE_URL
@@ -154,6 +155,62 @@ test('a single rider is shared across workers, survives rotation and frees the l
   assert.equal((await late.next('zipline')).id,other.self.id)
   const back=await west({token:rider.welcome.token})
   assert.equal(back.self.ride,undefined)
+})
+
+test('one helm across workers, crew movement, socket renewal and driver departure',options,async t=>{
+  const [west,east]=await cluster(t)
+  const a=await west(),b=await east()
+  const act=(p,action,axes={})=>p.send({type:'boat',action,...axes})
+  act(a,'drive',{id:b.self.id,...berth})
+  assert.match((await a.next('boat-error')).message,/closer/)
+  for(const p of [a,b]){
+    p.send({type:'reset'})
+    p.start=(await p.next('position')).player
+  }
+  for(let i=1;i<=36;i++){
+    for(const p of [a,b]){
+      const x=dock.x+(p===a ? .36 : -.36)
+      p.send({type:'move',x:p.start.x+(x-p.start.x)*i/36,z:berth.z*i/36,yaw:0,speed:0,air:0})
+    }
+    await wait(278)
+  }
+  act(a,'drive')
+  act(b,'drive')
+  const event=await a.next('boat')
+  assert.deepEqual((await b.next('boat')).boat,event.boat)
+  const driver=event.id===a.self.id?a:b, rider=driver===a?b:a
+  assert.match((await rider.next('boat-error')).message,/occupied/)
+  act(rider,'board')
+  const {boat}=await driver.next('boat',m=>m.action==='board')
+  assert.deepEqual(boat.seats,[driver.self.id,rider.self.id,null,null])
+  act(rider,'steer',{gas:1,steer:0})
+  assert.match((await rider.next('boat-error')).message,/driver/)
+  rider.send({type:'reset'})
+  act(driver,'steer',{gas:1,steer:0,x:5000})
+  const first=await rider.next('boat',m=>m.action==='steer')
+  assert.equal(first.boat.x,berth.x)
+  await wait(350)
+  act(driver,'steer',{gas:1,steer:-.45})
+  const second=await rider.next('boat',m=>m.action==='steer')
+  assert.ok(second.boat.z<first.boat.z && second.boat.speed>0)
+  const late=await west()
+  assert.deepEqual(late.welcome.boat,second.boat)
+  const renewed=await (driver===a?east:west)({token:driver.welcome.token,rotate:true})
+  assert.equal(renewed.welcome.boat.seats[0],driver.self.id)
+  assert.ok(!rider.messages.some(m=>m.type==='position'))
+  renewed.socket.terminate()
+  const release=await rider.next('boat',m=>m.action==='release')
+  assert.equal(release.boat.seats[0],null)
+  assert.equal(release.boat.gas,0)
+  act(rider,'drive')
+  const takeover=await late.next('boat',m=>m.action==='drive')
+  assert.deepEqual(takeover.boat.seats,[rider.self.id,null,null,null])
+  act(rider,'leave')
+  const left=await rider.next('boat',m=>m.action==='leave')
+  assert.ok(onDock(left.exit.x,left.exit.z))
+  assert.ok(left.boat.seats.every(id=>!id))
+  rider.send({type:'reset'})
+  assert.equal((await rider.next('position')).player.z,0)
 })
 
 test('PostgreSQL shares cabin doors and late join snapshots across servers',options,async t=>{

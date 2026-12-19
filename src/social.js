@@ -7,19 +7,21 @@ import {createChat} from './chat.js'
 import {createVines} from './vines.js'
 import {cabinDoors} from './doors.js'
 import {createZipline} from './zipline.js'
+import {createBoat} from './boat.js'
 
-export function createSocial({controls,scene,camera,rabbit,trees,gate,drawZipline}) {
+export function createSocial({controls,scene,camera,rabbit,trees,gate,drawZipline,drawBoat}) {
   const players = new Map()
   const visitors = createVisitors(scene,camera,rabbit,controls.doors)
   const send = packet => network.send(packet)
   const doors=cabinDoors(controls,rabbit,send)
   const line=createZipline({controls,rabbit,players,send,draw:drawZipline})
+  const boat=createBoat({controls,players,send,draw:drawBoat})
   const chat = createChat({stop:controls.stop,send})
   const vines = createVines(scene,controls,players,send)
   const solo = {id:'solo',name:'Rabbit',self:true,color:'#ffdfa2'}
   let me, lastMove, sentAt = 0, resetting = false
   const map = createMap({
-    trees, onOpen:controls.stop, onFace:controls.face,
+    trees, onOpen:controls.stop, onFace:controls.face,getBoat:boat.position,
     getPlayers:() => {
       const {x,z} = rabbit.root.position
       const local = {...(me || solo), x,z,yaw:controls.yaw}
@@ -33,8 +35,10 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate,drawZiplin
     if (document.querySelector('dialog[open]') || e.target.matches?.('input,textarea,select')) return
     if (e.code === 'Enter' && e.target.tagName === 'BUTTON') return
     if (e.code === 'KeyM') map.open()
+    else if(e.code==='KeyG')boat.drive()
     else if(e.code==='KeyE'){
       if(!$('zipline').hidden)line.board()
+      else if(!$('boating').hidden)boat.use()
       else doors.use()
     }
     else if (e.code === 'KeyV' && me) vines.cast()
@@ -54,6 +58,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate,drawZiplin
     resetting = false
     vines.clear()
     line.clear()
+    boat.clear()
     doors.sync(null)
     players.clear()
     visitors.clear()
@@ -78,6 +83,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate,drawZiplin
     for (const other of packet.players) add(other)
     vines.welcome(me,packet.now)
     line.sync(me,packet.now)
+    boat.sync(me,packet)
     lastMove = undefined
     if (resetting) resetting = send({type:'reset'})
     refresh()
@@ -95,8 +101,13 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate,drawZiplin
         for (const other of packet.players) add(other)
         vines.welcome(me,packet.now)
         line.sync(me,packet.now)
+        boat.sync(me,packet)
         if (packet.resumed) chat.event('Welcome back, '+me.name+'.')
         return refresh()
+      case 'boat':
+        if(packet.id===me?.id && packet.action!=='steer'){resetting=false;lastMove=undefined}
+        return boat.receive(packet)
+      case 'boat-error':return boat.error(packet.message)
       case 'zipline':
         if(packet.id===me?.id){resetting=false;lastMove=undefined}
         return line.receive(packet)
@@ -161,7 +172,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate,drawZiplin
       sentAt = now
     }
   }
-  controls.onStop = () => move(true)
+  controls.onStop = () => {boat.stop();move(true)}
   controls.onReset = () => {
     if (me && !resetting) resetting = send({type:'reset'})
     lastMove = undefined
@@ -172,5 +183,5 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate,drawZiplin
     move()
     visitors.update(dt,time,chat.speaking)
   }
-  return {update,beforeUpdate:line.update,ready:network.ready}
+  return {update,beforeUpdate(dt,time){line.update();boat.update(dt,time)},ready:network.ready}
 }

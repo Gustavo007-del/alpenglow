@@ -1,7 +1,7 @@
 import {canBoard,rideState,exitPose,restartPose,sampleRide} from '../src/zipline-path.js'
 
 export function board(player,players,now=Date.now()){
-  if(!player || !canBoard(player.x,player.z))return {error:'Step onto the launch deck'}
+  if(!player || player.aboard || !canBoard(player.x,player.z))return {error:'Step onto the launch deck'}
   if(player.air || player.vine?.until>now)return {error:'Wait until you’re free and on the ground'}
   if(players.some(p=>p.ride?.until>now))return {error:'The line is in use'}
   return {type:'zipline',id:player.id,ride:rideState(player,now)}

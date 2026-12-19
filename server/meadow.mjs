@@ -6,6 +6,7 @@ import { sharedRoom } from './cluster.mjs'
 import { castVine, bindVine } from './vines.mjs'
 import {changeDoor,crossesWall} from './doors.mjs'
 import {board,reserve,interruptRide} from './zipline.mjs'
+import {abandonBoat,boatCommand,moored} from '../src/boat-motion.js'
 import {cabins,nearDoor} from '../src/world.js'
 
 const colors = ['#f9d187', '#b1dece', '#f9bba5', '#adcfef', '#eee2a2', '#d8b8df', '#cee19f', '#efb8c8']
@@ -70,12 +71,25 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
   const online = new Map(), sessions = new Map(), changes = new Set()
   const remote = new Map()
   const doors=[]
+  let boat=moored()
   const shared = databaseUrl && sharedRoom({databaseUrl,room,receive,failed(){
     remote.clear()
     for(const socket of wss.clients) socket.close(1012,'Rejoining meadow')
   }})
 
   function receive(event) {
+    if(event.type==='boat'){
+      if(event.boat.rev<=boat.rev)return
+      boat=event.boat
+      const peer=online.get(event.id)||remote.get(event.id)
+      if(peer && event.action!=='steer' && event.action!=='call'){
+        changes.delete(peer)
+        if(event.exit)delete peer.player.aboard
+        else peer.player.aboard=true
+        Object.assign(peer.player,{speed:0,air:0},event.exit)
+      }
+      return broadcast({...event,now:Date.now()})
+    }
     if(event.type==='zipline'){
       const peer=online.get(event.id)||remote.get(event.id)
       if(!peer)return
@@ -173,6 +187,9 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
       }
       return
     }
+    const released=abandonBoat(boat,[id])
+    if(released)receive(released)
+    delete peer.player.aboard
     // Keep a bounded set of resumable identities in disconnection order.
     sessions.delete(peer.token)
     sessions.set(peer.token, peer)
@@ -207,6 +224,8 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
     let casting=false
     const allowDoor=bucket(2,1.6)
     const allowRide=bucket(2,.5)
+    const allowBoat=bucket(4,1.5),allowSteer=bucket(4,9)
+    let steering=false
     let boarding=false
     const reply = event => send(socket, event)
     const error = message => reply({ type: 'error', message })
@@ -246,7 +265,8 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
       online.set(player.id,peer)
       if(socket.readyState !== WebSocket.OPEN) return leave()
       for(const state of result.doors)if(!(doors[state.cabin]?.at>state.at))doors[state.cabin]=state
-      reply({type:'welcome',self:player,players:roster(players,player.id),doors:doors.filter(Boolean),token:result.token,resumed,rotated,now:Date.now()})
+      if(result.boat.rev>boat.rev)boat=result.boat
+      reply({type:'welcome',self:player,players:roster(players,player.id),boat,doors:doors.filter(Boolean),token:result.token,resumed,rotated,now:Date.now()})
       renew=setTimeout(()=>reply({type:'rotate'}),270000)
       renew.unref()
     }
@@ -284,7 +304,7 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
       peer.lastMove = performance.now()
       sessions.set(peer.token, peer)
       online.set(player.id, peer)
-      reply({ type: 'welcome', self: player, players:roster(players,player.id), doors:doors.filter(Boolean), token: peer.token, resumed, now:Date.now() })
+      reply({ type: 'welcome', self: player, players:roster(players,player.id), boat,doors:doors.filter(Boolean), token: peer.token, resumed, now:Date.now() })
       broadcast({ type: 'join', player }, peer)
     }
 
@@ -312,13 +332,37 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
       if (peer.socket !== socket) return
       if(Date.now()>=expires) return socket.close(4401,"Sign in again")
       const { player } = peer
-      if((boarding||player.ride?.until>Date.now()) &&
+      if((boarding||player.aboard||player.ride?.until>Date.now()) &&
         ['move','reset','door','vine','zipline'].includes(msg.type))return
       switch (msg.type) {
         case 'leave':
           leave()
           return socket.close(1000, 'Left meadow')
         case 'ping': return reply({ type: 'pong' })
+        case 'boat': {
+          const helm=msg.action==='steer'
+          const reject=message=>reply({type:'boat-error',message})
+          if(boarding)return
+          if(helm){
+            if(boat.seats[0]!==player.id)return reject('Only the driver can steer')
+            if(steering || !allowSteer())return
+          }else if(!allowBoat())return reject('Wait a moment')
+          const request={action:msg.action,gas:msg.gas,steer:msg.steer}
+          const done=event=>{
+            if(helm)steering=false
+            else boarding=false
+            if(!event)return
+            if(event.error)return reject(event.error)
+            receive(event)
+          }
+          const local=boatCommand(boat,player,request,Date.now(),walkable)
+          if(!shared || local.error)return done(local)
+          if(helm)steering=true
+          else boarding=true
+          const result=helm?shared.steer(peer,boat,request):shared.boatAction(peer,request)
+          result.then(done,()=>socket.close(1012,'Rejoining meadow'))
+          return
+        }
         case 'zipline': {
           const done=event=>{
             boarding=false

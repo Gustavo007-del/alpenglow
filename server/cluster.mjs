@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { Client } from 'pg'
-import { spawn } from './terrain.mjs'
+import { spawn, walkable } from './terrain.mjs'
 import {voiceEvent} from './voice.mjs'
 import {castVine,bindVine} from './vines.mjs'
 import {changeDoor} from './doors.mjs'
 import {board,reserve,interruptRide} from './zipline.mjs'
+import {abandonBoat,boatCommand,moored} from '../src/boat-motion.js'
 
 const hash = value => createHash('sha256').update(value).digest('hex')
 const key = () => randomBytes(24).toString('base64url')
@@ -66,6 +67,7 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
       CREATE TABLE IF NOT EXISTS alpenglow_doors (
         room text NOT NULL, cabin integer NOT NULL, state jsonb NOT NULL, PRIMARY KEY(room,cabin)
       );
+      CREATE TABLE IF NOT EXISTS alpenglow_boats (room text PRIMARY KEY, state jsonb NOT NULL);
       LISTEN ${channel};
       COMMIT`)
   }
@@ -96,17 +98,43 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
     await client.query('SELECT pg_notify($1,msg) FROM unnest($2::text[]) AS msg',[channel,chunks])
   }
 
-  const locked = task => run(async client => {
+  async function transaction(client,task){
     await client.query('BEGIN')
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[channel])
     const result = await task(client)
     await client.query('COMMIT')
     return result
-  })
+  }
+  const locked = task => run(client=>transaction(client,task))
 
-  async function expire(client) {
+  async function readBoat(client){
+    const {rows}=await client.query('SELECT state FROM alpenglow_boats WHERE room=$1 FOR UPDATE',[room])
+    return rows[0]?.state ?? moored()
+  }
+  async function saveBoat(client,event){
+    await client.query(`INSERT INTO alpenglow_boats(room,state) VALUES ($1,$2)
+      ON CONFLICT(room) DO UPDATE SET state=excluded.state`,[room,event.boat])
+    await notify(client,event)
+    return event
+  }
+  async function dropSeats(client,ids){
+    const event=abandonBoat(await readBoat(client),ids)
+    if(!event)return
+    await saveBoat(client,event)
+    receive(event)
+  }
+
+  async function expire(client,checking=false) {
     const gone = await client.query(`UPDATE alpenglow_presence SET connected=false
-      WHERE room=$1 AND connected AND NOT (${active}) RETURNING id`,[room])
+      WHERE room=$1 AND connected AND NOT (${active}) RETURNING id,player ? 'aboard' AS aboard`,[room])
+    const seats=gone.rows.filter(r=>r.aboard).map(r=>r.id)
+    if(seats.length){
+      if(checking)await transaction(client,async db=>{
+        const live=await db.query('SELECT id FROM alpenglow_presence WHERE room=$1 AND connected',[room])
+        await dropSeats(db,seats.filter(id=>!live.rows.some(p=>p.id===id)))
+      })
+      else await dropSeats(client,seats)
+    }
     for (const {id} of gone.rows) {
       await notify(client,{type:'leave',id})
       receive({type:'leave',id})
@@ -128,6 +156,15 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
       const online = new Map(rows.filter(r=>r.connected && r !== saved).map(r=>[r.player.id,r]))
       if (online.size >= capacity) return {full:true}
       const player = saved ? saved.player : create(online,identity)
+      if(!rotated)delete player.aboard
+      let boat=await readBoat(client)
+      const stale=boat.seats.filter(id=>id && !online.has(id) && !(rotated && player.id===id))
+      if(stale.length){
+        const event=abandonBoat(boat,stale)
+        await saveBoat(client,event)
+        receive(event)
+        boat=event.boat
+      }
       if (!rotated) delete player.vine
       if (!rotated || player.ride?.until<=Date.now()) interruptRide(player)
       if (saved && !rotated) Object.assign(player,spawn(online,player),{speed:0,air:0,voice:false})
@@ -140,17 +177,54 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
       const claim = {type:'claim',player,rotated,replacing:!!saved?.connected,owner}
       await notify(client,claim)
       const doors=await client.query('SELECT state FROM alpenglow_doors WHERE room=$1',[room])
-      return {player,token,owner,claim,rotated,doors:doors.rows.map(r=>r.state),resumed:!!saved,players:[...online.values()].map(r=>r.player)}
+      return {player,token,owner,claim,rotated,boat,doors:doors.rows.map(r=>r.state),resumed:!!saved,players:[...online.values()].map(r=>r.player)}
     })
   }
 
   function leave({player,owner}) {
-    return run(async client => {
+    return locked(async client => {
       const result = await client.query(`UPDATE alpenglow_presence SET connected=false,touched=now(),
         player=(player - 'ride') || ($4::jsonb - 'vineReady' - 'vine')
-        WHERE room=$1 AND id=$2 AND owner=$3 AND connected`,[room,player.id,owner,player])
+        WHERE room=$1 AND id=$2 AND owner=$3 AND connected RETURNING player ? 'aboard' AS aboard`,[room,player.id,owner,player])
       if (!result.rowCount) return
+      if(result.rows[0].aboard)await dropSeats(client,[player.id])
       await notify(client,{type:'leave',id:player.id})
+    })
+  }
+
+  // Serialize seat changes with joins, expiring presences and vine casts.
+  function boatAction({owner,player},msg){
+    return locked(async client=>{
+      const state=await readBoat(client)
+      const {rows}=await client.query(`SELECT player FROM alpenglow_presence
+        WHERE room=$1 AND owner=$2 AND ${active} FOR UPDATE`,[room,owner])
+      const actor=rows[0]?.player
+      if(actor)Object.assign(actor,{x:player.x,z:player.z,yaw:player.yaw,air:player.air})
+      const event=boatCommand(state,actor,msg,Date.now(),walkable)
+      if(event.error)return event
+      if(event.action!=='call'){
+        if(event.exit)delete actor.aboard
+        else actor.aboard=true
+        Object.assign(actor,{speed:0,air:0},event.exit)
+        await client.query('UPDATE alpenglow_presence SET player=$3 WHERE room=$1 AND owner=$2',[room,owner,actor])
+      }
+      return saveBoat(client,event)
+    })
+  }
+
+  // Continuous input costs one round trip. A concurrent seat change or a
+  // superseded socket invalidates this tick instead of overwriting the crew.
+  function steer({owner,player},state,msg){
+    return run(async client=>{
+      const event=boatCommand(state,player,msg,Date.now(),walkable)
+      if(event.error)return event
+      const result=await client.query(`WITH changed AS (
+        UPDATE alpenglow_boats SET state=$2 WHERE room=$1 AND (state->>'rev')::bigint=$3
+        AND state->'seats'->>0=$4 AND EXISTS (SELECT 1 FROM alpenglow_presence
+          WHERE room=$1 AND id=$4 AND owner=$5 AND ${active}) RETURNING room
+        ) SELECT pg_notify($6,$7) FROM changed`,
+        [room,event.boat,state.rev,player.id,owner,channel,JSON.stringify({source,event})])
+      return result.rowCount?event:null
     })
   }
 
@@ -220,7 +294,7 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
         [room,peers.map(p=>p.owner)])
       const current = new Set(rows.map(row=>row.owner))
       for (const p of peers) if (!current.has(p.owner)) p.socket?.close(4001,'Reconnected')
-      await expire(client)
+      await expire(client,true)
     })
   }
 
@@ -238,6 +312,7 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
       UPDATE alpenglow_presence AS p SET player=p.player || m.pose, touched=now()
       FROM jsonb_to_recordset($2::jsonb) AS m(owner text,pose jsonb)
       WHERE p.room=$1 AND p.owner=m.owner AND p.connected
+        AND NOT (p.player ? 'aboard')
         AND COALESCE((p.player->'vine'->>'until')::bigint,0)<=extract(epoch FROM now())*1000
         AND COALESCE((p.player->'ride'->>'until')::bigint,0)<=extract(epoch FROM now())*1000
       RETURNING m.pose
@@ -259,7 +334,7 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
   }
 
   return {
-    join,leave,heartbeat,move,voice,vine,door,zipline,close,
+    join,leave,heartbeat,move,voice,vine,door,zipline,boatAction,steer,close,
     publish:event=>run(client=>notify(client,event)),
     pause:()=>{ clearTimeout(idle);idle=setTimeout(close,2000);idle.unref() }
   }

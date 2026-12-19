@@ -1,5 +1,6 @@
 import {cabins,nearDoor,doorBlocked,insideCabin} from '../src/world.js'
 import {stationBarrier} from '../src/zipline-path.js'
+import {dockBarrier} from '../src/dock.js'
 
 export function changeDoor(actor,players,cabin,open,previous){
   if(!actor || !Number.isInteger(cabin) || !cabins[cabin] || typeof open!=='boolean' ||
@@ -19,7 +20,7 @@ export function crossesWall(player,x,z,doors){
   const steps=Math.ceil(Math.hypot(dx,dz)/.18)
   for(let j=1;j<steps;j++){
     const px=player.x+dx*j/steps,pz=player.z+dz*j/steps
-    if(insideCabin(px,pz,.23,doors)||stationBarrier(px,pz))return true
+    if(insideCabin(px,pz,.23,doors)||stationBarrier(px,pz)||dockBarrier(px,pz))return true
   }
   return false
 }

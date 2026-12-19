@@ -179,12 +179,13 @@ export function createVisitors(scene,camera,rabbit,doors) {
       const {position,rotation} = avatar.root
       if(p.trip){
         position.set(p.trip.x,p.trip.y,p.trip.z)
-        rotation.y=p.trip.yaw
+        rotation.set(p.trip.pitch||0,p.trip.yaw,p.trip.roll||0,'YXZ')
         peer.air=0
         avatar.update(dt,time,0,0)
         project(peer.label,position,now,speaking.has(p.id))
         continue
       }
+      rotation.x=rotation.z=0
       if(peer.binding!==p.vine){
         peer.binding=p.vine
         position.set(p.x,0,p.z)

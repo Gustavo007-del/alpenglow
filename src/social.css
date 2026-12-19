@@ -8,6 +8,17 @@
 .interaction:hover{background:#14281edf}
 .interaction:disabled{opacity:.76;cursor:default}
 #zipline:disabled kbd{display:none}
+#boating{flex-direction:column;gap:7px;padding:10px;border-radius:19px;max-width:calc(100vw - 2 * var(--pad))}
+.boat-heading,.boat-actions,#boating button{display:flex;align-items:center;gap:7px}
+.boat-heading{font-size:12px;padding:0 6px;color:#fff3d5}
+#boat-status{max-width:min(255px,70vw);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#boating button{border-radius:12px;background:#fffbe51c;padding:9px 11px;font-size:13px;min-height:38px;justify-content:center;flex:1}
+#boating button:hover{background:#fffbe532}
+#boating #boat-drive{background:#ffe3ab;color:#2d392a}
+#boating #boat-drive kbd{border-color:#2d392a70}
+#boating button:disabled{opacity:.58;cursor:default}
+#boating .boat-actions{align-self:stretch}
+#boating .boat-actions:has(#boat-use[hidden]+#boat-drive[hidden]){display:none}
 #app:has(dialog[open]) .interaction{visibility:hidden}
 @media(pointer:coarse),(max-width:720px){
   .interaction{bottom:max(132px,env(safe-area-inset-bottom));font-size:13px}

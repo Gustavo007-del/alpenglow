@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import {deckFloor,stationBarrier} from './zipline-path.js'
+import {onDock,dock,dockBarrier} from './dock.js'
 
 // The optional offline build embeds the exact same runtime files as data URLs.
 export const asset = path => globalThis.alpenglowAssets?.[path] ?? path
@@ -153,6 +154,7 @@ export function cabinAt(x,z){
   return -1
 }
 export function floorHeight(x,z){
+  if(onDock(x,z))return dock.y
   const h=cabins[cabinAt(x,z)]
   return h ? h[5]-.025+.112*h[3] : deckFloor(x,z,height(x,z))
 }
@@ -193,7 +195,8 @@ export function collisions(trees) {
     return false
   }
   function clear(x,z,doors) {
-    return Math.abs(x)<282 && Math.abs(z)<282 && height(x,z)>.044 && !insideCabin(x,z,.23,doors) && !hitsTree(x,z) && !stationBarrier(x,z)
+    return Math.abs(x)<282 && Math.abs(z)<282 && (height(x,z)>.044 || onDock(x,z)) &&
+      !insideCabin(x,z,.23,doors) && !hitsTree(x,z) && !stationBarrier(x,z) && !dockBarrier(x,z)
   }
   return {hitsTree,clear}
 }

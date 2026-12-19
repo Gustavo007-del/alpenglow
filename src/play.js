@@ -65,6 +65,7 @@ export function play(camera,rabbit,trees,onQuality) {
   const el=$('view'), panel=$('panel'), hints=$('instructions')
   const keys=new Set(), stick=new THREE.Vector2(), input=new THREE.Vector2(), vel=new THREE.Vector2()
   const hero=rabbit.root
+  const boatCenter=new THREE.Vector3()
   const {hitsTree,clear}=collisions(trees)
   let yaw,pitch,zoom,actual,ground,air,vertical,speed,hideAt=Infinity
   function place({x,z,yaw:heading},resetView=false) {
@@ -83,7 +84,7 @@ export function play(camera,rabbit,trees,onQuality) {
     hideAt=Infinity
   }
   const controls={
-    update,place,stop,rooted:false,ride:null,doors:[],
+    update,place,stop,clear,axes,rooted:false,ride:null,doors:[],
     face(x,z){
       const p=hero.position
       yaw=Math.atan2(p.x-x,p.z-z)
@@ -196,9 +197,12 @@ export function play(camera,rabbit,trees,onQuality) {
   joy.onpointermove=e=>{if(joy.hasPointerCapture(e.pointerId))updateStick(e)}
   joy.onlostpointercapture=e=>{held.delete(e.pointerId);stopStick()}
   const down=(a,b)=>Number(keys.has(a)||keys.has(b))
-  function walk(dt,time) {
+  function axes(){
     input.set(down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),down('KeyS','ArrowDown')-down('KeyW','ArrowUp'))
-    input.add(stick).clampLength(0,1)
+    return input.add(stick).clampLength(0,1)
+  }
+  function walk(dt,time) {
+    axes()
     if(controls.rooted)input.set(0,0)
     const running=down('ShiftLeft','ShiftRight')||stick.length()>.88
     input.multiplyScalar(running?9:4.1)
@@ -232,29 +236,42 @@ export function play(camera,rabbit,trees,onQuality) {
       air=vertical=speed=0
       ground=trip.y-.013
       hero.position.set(trip.x,trip.y,trip.z)
-      hero.rotation.y=trip.yaw
-      if(trip.initialYaw===undefined){
+      hero.rotation.set(trip.pitch||0,trip.yaw,trip.roll||0,'YXZ')
+      if(trip.boat){
+        if(trip.lastYaw===undefined){
+          yaw=trip.yaw
+          pitch=.275
+        }else yaw+=trip.yaw-trip.lastYaw
+        trip.lastYaw=trip.yaw
+      }else if(trip.initialYaw===undefined){
         trip.initialYaw=yaw
         trip.initialPitch=pitch
       }
-      if(!trip.facing){
+      if(!trip.boat && !trip.facing){
         const turn=Math.atan2(Math.sin(heading-trip.initialYaw),Math.cos(heading-trip.initialYaw))
         yaw=trip.initialYaw+turn*trip.mount
         pitch=mix(trip.initialPitch,.025,trip.mount)
         trip.facing=trip.mount===1
       }
-    }else walk(dt,time)
+    }else{
+      hero.rotation.x=hero.rotation.z=0
+      walk(dt,time)
+    }
     rabbit.update(dt,time,speed,air)
 
     // Track from the side of the wire. Ease back to the walking heading
     // on dismount without changing the player's orbit or zoom bindings.
     const viewYaw=yaw+(trip ? trip.weight*.44 : 0)
     const viewPitch=pitch+(trip ? trip.weight*.15 : 0)
-    const p=hero.position,c=Math.cos(viewYaw),s=Math.sin(viewYaw)
-    const tilt=viewPitch+.20
+    // Orbit the hull rather than an individual bench, keeping the stern
+    // and wake clear of the mobile controls from every seat.
+    const p=trip?.boat ? boatCenter.set(trip.cx,trip.y,trip.cz) : hero.position
+    const c=Math.cos(viewYaw),s=Math.sin(viewYaw)
+    const tilt=viewPitch+(trip?.boat ? .046 : .20)
     const dx=s*Math.cos(tilt),dz=c*Math.cos(tilt)
-    let reach=zoom
-    for(let i=.16;i<zoom;i+=.14) {
+    const range=trip?.boat ? Math.max(4.5,zoom+2.6) : zoom
+    let reach=range
+    for(let i=.16;i<range;i+=.14) {
       const x=p.x+dx*i,z=p.z+dz*i
       const h=cabins[cabinAt(x,z)]
       const ceiling=h && ground+.322+air*.56+i*Math.sin(tilt)>h[5]+2.17*h[3]-.08
@@ -264,7 +281,7 @@ export function play(camera,rabbit,trees,onQuality) {
     actual=Math.min(reach,mix(actual,reach,1-Math.exp(-dt*7)))
     const x=p.x+dx*actual,z=p.z+dz*actual
     const cy=ground+.322+air*.56+actual*Math.sin(tilt)
-    let rise=Math.max(0,height(x,z)+.42-cy)
+    let rise=Math.max(0,trip?.boat ? .35-cy : 0,height(x,z)+.42-cy)
     // Lift above convex terrain as well as the ground right under the camera.
     for(let fraction=.24;fraction<1;fraction+=.12){
       const y=height(mix(p.x,x,fraction),mix(p.z,z,fraction))
