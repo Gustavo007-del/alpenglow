@@ -6,12 +6,14 @@ import {connect} from './connection.js'
 import {createChat} from './chat.js'
 import {createVines} from './vines.js'
 import {cabinDoors} from './doors.js'
+import {createZipline} from './zipline.js'
 
-export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
+export function createSocial({controls,scene,camera,rabbit,trees,gate,drawZipline}) {
   const players = new Map()
   const visitors = createVisitors(scene,camera,rabbit,controls.doors)
   const send = packet => network.send(packet)
   const doors=cabinDoors(controls,rabbit,send)
+  const line=createZipline({controls,rabbit,players,send,draw:drawZipline})
   const chat = createChat({stop:controls.stop,send})
   const vines = createVines(scene,controls,players,send)
   const solo = {id:'solo',name:'Rabbit',self:true,color:'#ffdfa2'}
@@ -21,7 +23,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
     getPlayers:() => {
       const {x,z} = rabbit.root.position
       const local = {...(me || solo), x,z,yaw:controls.yaw}
-      return [local,...[...players.values()].filter(p=>!p.self)]
+      return [local,...[...players.values()].filter(p=>!p.self).map(p=>p.trip?{...p,...p.trip}:p)]
     }
   })
   $('map-button').onclick = map.open
@@ -31,7 +33,10 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
     if (document.querySelector('dialog[open]') || e.target.matches?.('input,textarea,select')) return
     if (e.code === 'Enter' && e.target.tagName === 'BUTTON') return
     if (e.code === 'KeyM') map.open()
-    else if(e.code==='KeyE')doors.use()
+    else if(e.code==='KeyE'){
+      if(!$('zipline').hidden)line.board()
+      else doors.use()
+    }
     else if (e.code === 'KeyV' && me) vines.cast()
     else if (e.code === 'Enter' || e.code === 'KeyT') chat.open()
     else return
@@ -48,6 +53,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
     me = lastMove = undefined
     resetting = false
     vines.clear()
+    line.clear()
     doors.sync(null)
     players.clear()
     visitors.clear()
@@ -71,6 +77,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
     Object.assign(me,packet.self)
     for (const other of packet.players) add(other)
     vines.welcome(me,packet.now)
+    line.sync(me,packet.now)
     lastMove = undefined
     if (resetting) resetting = send({type:'reset'})
     refresh()
@@ -87,8 +94,13 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
         add(me)
         for (const other of packet.players) add(other)
         vines.welcome(me,packet.now)
+        line.sync(me,packet.now)
         if (packet.resumed) chat.event('Welcome back, '+me.name+'.')
         return refresh()
+      case 'zipline':
+        if(packet.id===me?.id){resetting=false;lastMove=undefined}
+        return line.receive(packet)
+      case 'zipline-error':return line.error(packet.message)
       case 'door':return doors.receive(packet)
       case 'door-error':return doors.notice(packet.message)
       case 'vine':
@@ -103,6 +115,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
       case 'leave':
         if (!player) return
         players.delete(player.id)
+        line.remove(player.id)
         vines.remove(player.id)
         visitors.remove(player.id)
         chat.event(player.name+' left the meadow.')
@@ -137,7 +150,7 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
   const network = connect({receive,status})
   function move(stop=false) {
     const now = performance.now()
-    if (!me || controls.rooted || resetting || (!stop && now-sentAt < 65)) return
+    if (!me || controls.rooted || controls.ride || resetting || (!stop && now-sentAt < 65)) return
     const pose = controls.pose()
     if (pose.speed < .01) pose.speed = 0
     if (stop) pose.speed = pose.air = 0
@@ -159,5 +172,5 @@ export function createSocial({controls,scene,camera,rabbit,trees,gate}) {
     move()
     visitors.update(dt,time,chat.speaking)
   }
-  return {update,ready:network.ready}
+  return {update,beforeUpdate:line.update,ready:network.ready}
 }

@@ -1,5 +1,6 @@
 import './map.css'
 import { cabins, clamp, height, lake, mix, noise, random, smooth } from './world.js'
+import {launch,landing} from './zipline-path.js'
 
 // North is -Z. Both the relief plate and the overlays use world metres.
 const radius = 310
@@ -331,6 +332,24 @@ export function createMap({trees, getPlayers, onFace, onOpen}) {
       ctx.fillText(text,sx(x),sz(z))
       ctx.restore()
     }
+    ctx.save()
+    ctx.strokeStyle='#603a21'
+    ctx.fillStyle='#ffde91'
+    ctx.lineWidth=1.6
+    ctx.setLineDash([4,3])
+    ctx.beginPath()
+    ctx.moveTo(sx(launch.x),sz(launch.z))
+    ctx.lineTo(sx(landing.x),sz(landing.z))
+    ctx.stroke()
+    ctx.setLineDash([])
+    for(const p of [launch,landing]){
+      ctx.beginPath()
+      ctx.arc(sx(p.x),sz(p.z),p===launch?5:3.5,0,Math.PI*2)
+      ctx.fill()
+      ctx.stroke()
+    }
+    ctx.restore()
+    label('Zipline',launch.x,launch.z+18/unit())
     label('Alpine Lake', lake.x,lake.z+3,true)
     label('High Meadow', 6,56)
     label('West Wood', -190,-31)

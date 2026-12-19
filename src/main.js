@@ -7,6 +7,7 @@ import {huts,woods,banks} from './forest.js'
 import {createRabbit} from './rabbit.js'
 import {play,$} from './play.js'
 import {createSocial} from './social.js'
+import {buildZipline} from './zipline.js'
 import {accountGate} from './account.js'
 
 async function start() {
@@ -38,6 +39,7 @@ async function start() {
       uniforms[key]=u(t)
     })
   const house=huts(scene), animal=createRabbit(), range=mountains(scene,uniforms)
+  const zipline=house.then(({timber})=>buildZipline(scene,timber))
   await new Promise(done=>setTimeout(done,20))
   uniforms.field=u(buildWorld())
   const trees=generateTrees()
@@ -46,8 +48,7 @@ async function start() {
   await new Promise(done=>setTimeout(done,25))
   uniforms.shade=u(sunlight(trees))
   progress(53)
-  await Promise.all([house,range,...maps])
-  const updateHuts=await house
+  const [{update:updateHuts},drawZipline]=await Promise.all([house,zipline,range,...maps])
   const rabbit=await animal, updateTrees=await forest
   scene.add(rabbit.root)
   sky(scene,uniforms)
@@ -85,6 +86,7 @@ async function start() {
   let time=0
   function draw(dt) {
     time+=dt
+    social?.beforeUpdate()
     controls.update(dt,time)
     social?.update(dt,time)
     const p=rabbit.root.position
@@ -123,7 +125,7 @@ async function start() {
   $('loader').classList.add('loaded')
   requestAnimationFrame(animate)
   await gate.ready
-  social=createSocial({controls,scene,camera,rabbit,trees,gate})
+  social=createSocial({controls,scene,camera,rabbit,trees,gate,drawZipline})
 }
 $('retry').onclick=()=>location.reload()
 start().catch(err=>{

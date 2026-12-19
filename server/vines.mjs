@@ -5,6 +5,7 @@ import { walkable } from './terrain.mjs'
 export function castVine(actor, target, doors) {
   const now=Date.now()
   if (!actor || !target || actor.id === target.id) return {error:'Choose another rabbit nearby.'}
+  if (actor.ride?.until>now || target.ride?.until>now)return {error:'Wait until the ride is over.'}
   if (actor.vineReady > now || actor.vine?.until > now) return {error:'Your vines are resting.'}
   if (target.vine?.until + 6000 > now) return {error:'That rabbit is protected.'}
   const {x,z,yaw} = target

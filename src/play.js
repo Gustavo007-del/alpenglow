@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import {height, floorHeight, cabinAt, cabins, insideCabin, clamp, mix, collisions} from './world.js'
+import {heading} from './zipline-path.js'
 
 export const $=id=>document.getElementById(id)
 function soundscape() {
@@ -82,7 +83,7 @@ export function play(camera,rabbit,trees,onQuality) {
     hideAt=Infinity
   }
   const controls={
-    update,place,stop,rooted:false,doors:[],
+    update,place,stop,rooted:false,ride:null,doors:[],
     face(x,z){
       const p=hero.position
       yaw=Math.atan2(p.x-x,p.z-z)
@@ -95,7 +96,7 @@ export function play(camera,rabbit,trees,onQuality) {
     }
   }
   function reset(){
-    if(controls.rooted)return
+    if(controls.rooted||controls.ride)return
     place({x:0,z:0,yaw:-1.18},true)
     controls.onReset?.()
   }
@@ -130,7 +131,7 @@ export function play(camera,rabbit,trees,onQuality) {
     $('fullscreen').ariaLabel=document.fullscreenElement?'Exit fullscreen':'Enter fullscreen'
   }
   soundscape()
-  const jump=()=>{if(!controls.rooted && air===0)vertical=5.32}
+  const jump=()=>{if(!controls.rooted && !controls.ride && air===0)vertical=5.32}
   $('jump').onpointerdown=jump
   window.addEventListener('keydown',e=>{
     if(document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey || e.isComposing)return
@@ -195,7 +196,7 @@ export function play(camera,rabbit,trees,onQuality) {
   joy.onpointermove=e=>{if(joy.hasPointerCapture(e.pointerId))updateStick(e)}
   joy.onlostpointercapture=e=>{held.delete(e.pointerId);stopStick()}
   const down=(a,b)=>Number(keys.has(a)||keys.has(b))
-  function update(dt,time) {
+  function walk(dt,time) {
     input.set(down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),down('KeyS','ArrowDown')-down('KeyW','ArrowUp'))
     input.add(stick).clampLength(0,1)
     if(controls.rooted)input.set(0,0)
@@ -224,9 +225,33 @@ export function play(camera,rabbit,trees,onQuality) {
     const surface=floorHeight(p.x,p.z)
     p.y=surface+air+.013
     ground=mix(ground,surface,1-Math.exp(-dt*14))
+  }
+  function update(dt,time){
+    const trip=controls.ride
+    if(trip){
+      air=vertical=speed=0
+      ground=trip.y-.013
+      hero.position.set(trip.x,trip.y,trip.z)
+      hero.rotation.y=trip.yaw
+      if(trip.initialYaw===undefined){
+        trip.initialYaw=yaw
+        trip.initialPitch=pitch
+      }
+      if(!trip.facing){
+        const turn=Math.atan2(Math.sin(heading-trip.initialYaw),Math.cos(heading-trip.initialYaw))
+        yaw=trip.initialYaw+turn*trip.mount
+        pitch=mix(trip.initialPitch,.025,trip.mount)
+        trip.facing=trip.mount===1
+      }
+    }else walk(dt,time)
     rabbit.update(dt,time,speed,air)
 
-    const tilt=pitch+.20
+    // Track from the side of the wire. Ease back to the walking heading
+    // on dismount without changing the player's orbit or zoom bindings.
+    const viewYaw=yaw+(trip ? trip.weight*.44 : 0)
+    const viewPitch=pitch+(trip ? trip.weight*.15 : 0)
+    const p=hero.position,c=Math.cos(viewYaw),s=Math.sin(viewYaw)
+    const tilt=viewPitch+.20
     const dx=s*Math.cos(tilt),dz=c*Math.cos(tilt)
     let reach=zoom
     for(let i=.16;i<zoom;i+=.14) {
@@ -247,9 +272,9 @@ export function play(camera,rabbit,trees,onQuality) {
     }
     camera.position.set(x,cy+rise,z)
     const correction=Math.atan2(actual*Math.sin(tilt)+rise,actual*Math.cos(tilt))-tilt
-    camera.rotation.set(-pitch-correction,yaw,0,'YXZ')
+    camera.rotation.set(-viewPitch-correction,viewYaw,0,'YXZ')
     camera.updateMatrixWorld()
-    $('north').firstElementChild.style.transform='rotate('+yaw+'rad)'
+    $('north').firstElementChild.style.transform='rotate('+viewYaw+'rad)'
   }
   return controls
 }

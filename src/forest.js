@@ -56,7 +56,7 @@ export async function huts(scene) {
     houses.push({c,parts,roof,left:parts.getObjectByName('Left'),right:parts.getObjectByName('Right')})
     scene.add(c)
   }
-  return (doors,p,mask)=>{
+  const update=(doors,p,mask)=>{
     mask.set(10000,10000,1,0)
     const now=performance.now()
     for(let i=0;i<houses.length;i++){
@@ -73,6 +73,7 @@ export async function huts(scene) {
       right.rotation.y=angle
     }
   }
+  return {update,timber:hut.material}
 }
 
 export async function woods(scene,uniforms,trees) {

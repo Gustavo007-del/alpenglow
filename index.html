@@ -43,7 +43,11 @@
             <path d="M50 74 57 57 50 60 43 57Z" fill="white" opacity=".64" stroke="none"/>
           </svg>
         </button>
-        <button id="door" aria-keyshortcuts="E" hidden>
+        <button class="interaction" id="zipline" aria-keyshortcuts="E" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 3 20 6m-9-3-1 4m-6 5 3-5h6l3 5M5 15h14v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM9 15v-4m6 4v-4"/></svg>
+          <span>Ride zipline</span><kbd>E</kbd>
+        </button>
+        <button class="interaction" id="door" aria-keyshortcuts="E" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4l10-2v20L4 20h16V4h-6M10.5 12v1"/></svg>
           <span>Open doors</span><kbd>E</kbd>
         </button>
@@ -92,7 +96,7 @@
             <dt>Zoom</dt><dd>Scroll</dd>
             <dt>Valley map</dt><dd>M</dd>
             <dt>Chat and voice</dt><dd>Enter</dd>
-            <dt>Open or close cabin doors</dt><dd>E</dd>
+            <dt>Cabin doors or zipline</dt><dd>E</dd>
             <dt>Hide controls</dt><dd>H</dd>
             <dt>Return to start</dt><dd>R</dd>
           </dl>

@@ -4,6 +4,7 @@ import { spawn } from './terrain.mjs'
 import {voiceEvent} from './voice.mjs'
 import {castVine,bindVine} from './vines.mjs'
 import {changeDoor} from './doors.mjs'
+import {board,reserve,interruptRide} from './zipline.mjs'
 
 const hash = value => createHash('sha256').update(value).digest('hex')
 const key = () => randomBytes(24).toString('base64url')
@@ -128,6 +129,7 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
       if (online.size >= capacity) return {full:true}
       const player = saved ? saved.player : create(online,identity)
       if (!rotated) delete player.vine
+      if (!rotated || player.ride?.until<=Date.now()) interruptRide(player)
       if (saved && !rotated) Object.assign(player,spawn(online,player),{speed:0,air:0,voice:false})
       if (!saved || saved.ticket!==digest) token = key()
       const owner = key()
@@ -145,10 +147,26 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
   function leave({player,owner}) {
     return run(async client => {
       const result = await client.query(`UPDATE alpenglow_presence SET connected=false,touched=now(),
-        player=player || ($4::jsonb - 'vineReady' - 'vine')
+        player=(player - 'ride') || ($4::jsonb - 'vineReady' - 'vine')
         WHERE room=$1 AND id=$2 AND owner=$3 AND connected`,[room,player.id,owner,player])
       if (!result.rowCount) return
       await notify(client,{type:'leave',id:player.id})
+    })
+  }
+
+  function zipline({owner,player}){
+    return locked(async client=>{
+      const {rows}=await client.query(`SELECT player,owner FROM alpenglow_presence
+        WHERE room=$1 AND ${active} AND (owner=$2 OR player ? 'ride') FOR UPDATE`,[room,owner])
+      const actor=rows.find(r=>r.owner===owner)?.player
+      // The authenticated worker may be one movement batch ahead of SQL.
+      if(actor)Object.assign(actor,{x:player.x,z:player.z,yaw:player.yaw,air:player.air})
+      const event=board(actor,rows.map(r=>r.player))
+      if(event.error)return event
+      reserve(actor,event.ride)
+      await client.query('UPDATE alpenglow_presence SET player=$3 WHERE room=$1 AND owner=$2',[room,owner,actor])
+      await notify(client,event)
+      return event
     })
   }
 
@@ -221,6 +239,7 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
       FROM jsonb_to_recordset($2::jsonb) AS m(owner text,pose jsonb)
       WHERE p.room=$1 AND p.owner=m.owner AND p.connected
         AND COALESCE((p.player->'vine'->>'until')::bigint,0)<=extract(epoch FROM now())*1000
+        AND COALESCE((p.player->'ride'->>'until')::bigint,0)<=extract(epoch FROM now())*1000
       RETURNING m.pose
     ) SELECT pg_notify($3,json_build_object('source',$4::text,'event',
         json_build_object('type','moves','players',json_agg(pose)))::text)
@@ -240,7 +259,7 @@ export function sharedRoom({ databaseUrl, room, receive, failed }) {
   }
 
   return {
-    join,leave,heartbeat,move,voice,vine,door,close,
+    join,leave,heartbeat,move,voice,vine,door,zipline,close,
     publish:event=>run(client=>notify(client,event)),
     pause:()=>{ clearTimeout(idle);idle=setTimeout(close,2000);idle.unref() }
   }

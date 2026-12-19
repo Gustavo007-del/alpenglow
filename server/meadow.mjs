@@ -5,6 +5,7 @@ import { setVoice, signal, sameCall, voiceEvent } from './voice.mjs'
 import { sharedRoom } from './cluster.mjs'
 import { castVine, bindVine } from './vines.mjs'
 import {changeDoor,crossesWall} from './doors.mjs'
+import {board,reserve,interruptRide} from './zipline.mjs'
 import {cabins,nearDoor} from '../src/world.js'
 
 const colors = ['#f9d187', '#b1dece', '#f9bba5', '#adcfef', '#eee2a2', '#d8b8df', '#cee19f', '#efb8c8']
@@ -75,6 +76,13 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
   }})
 
   function receive(event) {
+    if(event.type==='zipline'){
+      const peer=online.get(event.id)||remote.get(event.id)
+      if(!peer)return
+      changes.delete(peer)
+      reserve(peer.player,event.ride)
+      return broadcast({...event,now:Date.now()})
+    }
     if(event.type==='door'){
       if(doors[event.cabin]?.at>=event.at)return
       doors[event.cabin]=event
@@ -152,6 +160,7 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
     const { id } = peer.player
     peer.socket = null
     peer.expires = Date.now() + resumeMs
+    interruptRide(peer.player)
     Object.assign(peer.player, { speed: 0, air: 0, voice: false })
     changes.delete(peer)
     online.delete(id)
@@ -197,6 +206,8 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
     const frames = bucket(240, 75), invalid = bucket(6, .5), allowVine=bucket(2,1)
     let casting=false
     const allowDoor=bucket(2,1.6)
+    const allowRide=bucket(2,.5)
+    let boarding=false
     const reply = event => send(socket, event)
     const error = message => reply({ type: 'error', message })
     const helloTimeout = setTimeout(() => socket.close(1008, 'Hello required'), 10000)
@@ -261,6 +272,7 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
       }
       const player = resumed ? saved.player : makePlayer(online, identity)
       delete player.vine
+      delete player.ride
       if (resumed) Object.assign(player, spawn(online, player))
       const players = [...online.values()].map(p => p.player)
       peer = resumed ? saved : {
@@ -300,11 +312,26 @@ export function attachMeadow(httpServer, { heartbeatMs = 7000, resumeMs = sessio
       if (peer.socket !== socket) return
       if(Date.now()>=expires) return socket.close(4401,"Sign in again")
       const { player } = peer
+      if((boarding||player.ride?.until>Date.now()) &&
+        ['move','reset','door','vine','zipline'].includes(msg.type))return
       switch (msg.type) {
         case 'leave':
           leave()
           return socket.close(1000, 'Left meadow')
         case 'ping': return reply({ type: 'pong' })
+        case 'zipline': {
+          const done=event=>{
+            boarding=false
+            if(event.error)return reply({type:'zipline-error',message:event.error})
+            receive(event)
+          }
+          if(!allowRide())return done({error:'Wait a moment before boarding'})
+          const local=board(player,[...online.values()].map(p=>p.player))
+          if(local.error || !shared)return done(local)
+          boarding=true
+          shared.zipline(peer).then(done,()=>socket.close(1012,'Rejoining meadow'))
+          return
+        }
         case 'door': {
           const {cabin,open}=msg
           if(!allowDoor())return

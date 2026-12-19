@@ -7,6 +7,7 @@ import {checkDoor} from './helpers/doors.mjs'
 import { setTimeout as wait } from 'node:timers/promises'
 import { WebSocket } from 'ws'
 import { attachMeadow } from '../server/meadow.mjs'
+import {launch,platformPoint,heading,duration} from '../src/zipline-path.js'
 
 // Opt in explicitly. Ordinary tests never connect to the deployment database.
 const databaseUrl = process.env.MEADOW_TEST_DATABASE_URL
@@ -114,6 +115,45 @@ test('PostgreSQL shares spawns, movement, chat, departures and reconnects across
   await observer.next('join', m => m.player.id === a.self.id)
   back.send({ type: 'leave' })
   await observer.next('leave', m => m.id === a.self.id)
+})
+
+test('a single rider is shared across workers, survives rotation and frees the line on departure',options,async t=>{
+  const [west,east]=await cluster(t)
+  const a=await west(),b=await east()
+  const move=(p,point)=>p.send({type:'move',...point,yaw:heading,speed:0,air:0})
+  a.send({type:'zipline',id:b.self.id,x:launch.x,z:launch.z})
+  assert.match((await a.next('zipline-error')).message,/deck/)
+  for(const p of [a,b]){
+    p.send({type:'reset'})
+    p.start=(await p.next('position')).player
+  }
+  const entry=platformPoint(launch,0,4.8)
+  // Walk from the ridge at permitted speed, with the server's collision checks.
+  for(let i=1;i<=44;i++){
+    for(const p of [a,b])move(p,{x:p.start.x+(entry.x-p.start.x)*i/44,z:entry.z*i/44})
+    await wait(260)
+  }
+  for(const p of [a,b])move(p,platformPoint(launch,p===a?-.48:.48,2))
+  await wait(350)
+  for(const p of [a,b])p.send({type:'zipline',until:0})
+  const event=await a.next('zipline')
+  assert.deepEqual((await b.next('zipline')).ride,event.ride)
+  assert.equal(event.ride.until-event.ride.start,duration)
+  const rider=event.id===a.self.id?a:b, other=rider===a?b:a
+  assert.match((await other.next('zipline-error')).message,/use/)
+  rider.send({type:'reset'})
+  move(rider,entry)
+  const late=await west()
+  assert.deepEqual(late.welcome.players.find(p=>p.id===event.id).ride,event.ride)
+  const rotated=await (rider===a?east:west)({token:rider.welcome.token,rotate:true})
+  assert.deepEqual(rotated.self.ride,event.ride)
+  assert.equal(rider.messages.some(m=>m.type==='position'),false)
+  rotated.socket.close()
+  await other.next('leave',m=>m.id===event.id)
+  other.send({type:'zipline'})
+  assert.equal((await late.next('zipline')).id,other.self.id)
+  const back=await west({token:rider.welcome.token})
+  assert.equal(back.self.ride,undefined)
 })
 
 test('PostgreSQL shares cabin doors and late join snapshots across servers',options,async t=>{

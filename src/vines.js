@@ -136,11 +136,11 @@ export function createVines(scene,controls,players,send){
     nextTick=0
   }
   function cast(){
-    if(!self || controls.rooted || self.vineReady>now())return
+    if(!self || controls.rooted || controls.ride || self.vineReady>now())return
     const pose=controls.pose()
     let closest,range=8
     for(const p of players.values()){
-      if(p.self || p.air || p.vine?.until+6000>now())continue
+      if(p.self || p.trip || p.air || p.vine?.until+6000>now())continue
       const d=Math.hypot(p.x-pose.x,p.z-pose.z)
       if(d<=range){closest=p;range=d}
     }
@@ -164,10 +164,8 @@ export function createVines(scene,controls,players,send){
     if(noticeEnd && performance.now()>=noticeEnd){notice.hidden=true;noticeEnd=0}
     const remaining=Math.ceil((Math.max(self.vineReady||0,self.vine?.until||0)-t)/1000)
     const text=remaining>0?String(remaining):''
-    if(count.textContent!==text){
-      count.textContent=text
-      button.disabled=!!text
-    }
+    if(count.textContent!==text)count.textContent=text
+    if(button.disabled!==!!(text||controls.ride))button.disabled=!!(text||controls.ride)
   }
   return {cast,welcome,receive,clear,remove,update,tell}
 }
